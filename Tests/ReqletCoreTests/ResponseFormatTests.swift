@@ -151,7 +151,9 @@ import Testing
     @Test func capsIndentForDeepNesting() throws {
         let xml = String(repeating: "<a>", count: 200) + String(repeating: "</a>", count: 200)
         let pretty = try #require(ResponseFormat.xml.prettyPrinted(xml))
-        let maxIndent = pretty.split(separator: "\n").map { $0.prefix { $0 == " " }.count }.max() ?? 0
+        // 显式标注 [Substring]，避免 Swift 6.2 下 Sequence/Collection 两个 split 重载的歧义。
+        let lines: [Substring] = pretty.split(separator: "\n")
+        let maxIndent = lines.map { $0.prefix { $0 == " " }.count }.max() ?? 0
         #expect(maxIndent == 64 * 2)
     }
 
