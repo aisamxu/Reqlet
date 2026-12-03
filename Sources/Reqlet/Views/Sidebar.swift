@@ -17,6 +17,7 @@ enum SidebarMode: String, CaseIterable, Identifiable {
 struct Sidebar: View {
     @Bindable var store: AppStore
     @AppStorage("sidebarSelection") private var mode = SidebarMode.collections
+    @AppStorage("collectionSort") private var collectionSort = CollectionSortOrder.added
     @State private var search = ""
     @State private var isAddingCollection = false
     @State private var newCollectionName = ""
@@ -32,7 +33,7 @@ struct Sidebar: View {
 
             Group {
                 switch mode {
-                case .collections: CollectionsList(store: store, search: search)
+                case .collections: CollectionsList(store: store, search: search, sortOrder: collectionSort)
                 case .history: HistoryList(store: store, search: search, selection: $historySelection)
                 }
             }
@@ -79,10 +80,14 @@ struct Sidebar: View {
             Menu {
                 menuContent
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+                HStack(spacing: 2) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                }
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -110,6 +115,13 @@ struct Sidebar: View {
             Button("Import…") { store.importCollections() }
             Button("Export All…") { store.exportCollections() }
                 .disabled(store.library.isEmpty)
+            Divider()
+            Picker("Sort Collections", selection: $collectionSort) {
+                ForEach(CollectionSortOrder.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
         case .history:
             Picker("Group By", selection: $store.historyGrouping) {
                 ForEach(HistoryGrouping.allCases) { option in
@@ -123,12 +135,19 @@ struct Sidebar: View {
         }
     }
 
+    /// 当前搜索下可见的历史记录；Select All 只选可见项，避免选中被搜索隐藏的行。
+    private var visibleHistoryIDs: Set<UUID> {
+        Set(HistoryList.matchingSearch(store.history, query: search).map(\.id))
+    }
+
     private var historySelectionBar: some View {
         HStack(spacing: 8) {
             Text("\(historySelection.count) selected")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11, weight: .semibold))
             Spacer(minLength: 4)
+            Button("Select All") {
+                historySelection.formUnion(visibleHistoryIDs)
+            }
             Button("Open") {
                 if let entry = store.history.first(where: { historySelection.contains($0.id) }) {
                     store.open(entry.spec)
@@ -154,11 +173,23 @@ struct HistoryList: View {
     private var grouping: HistoryGrouping { store.historyGrouping }
 
     private var filtered: [HistoryEntry] {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return store.history }
-        return store.history.filter {
+        Self.matchingSearch(store.history, query: search)
+    }
+
+    static func matchingSearch(_ entries: [HistoryEntry], query: String) -> [HistoryEntry] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return entries }
+        return entries.filter {
             $0.spec.url.localizedCaseInsensitiveContains(query)
                 || $0.spec.method.rawValue.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selection.contains(id) {
+            selection.remove(id)
+        } else {
+            selection.insert(id)
         }
     }
 
@@ -202,8 +233,14 @@ struct HistoryList: View {
                     ForEach(grouping.groups(for: filtered)) { group in
                         Section(isExpanded: isExpanded(group.id)) {
                             ForEach(group.entries) { entry in
-                                HistoryRow(entry: entry, grouping: grouping)
-                                    .tag(entry.id)
+                                HistoryRow(
+                                    entry: entry,
+                                    grouping: grouping,
+                                    isSelected: selection.contains(entry.id)
+                                ) {
+                                    toggleSelection(entry.id)
+                                }
+                                .tag(entry.id)
                             }
                         } header: {
                             HStack {
@@ -256,6 +293,8 @@ struct HistoryList: View {
 private struct HistoryRow: View {
     let entry: HistoryEntry
     let grouping: HistoryGrouping
+    let isSelected: Bool
+    let onToggle: () -> Void
 
     private var subtitle: String {
         switch grouping {
@@ -269,6 +308,18 @@ private struct HistoryRow: View {
     var body: some View {
         let path = entry.spec.urlSummary.path
         HStack(spacing: 8) {
+            // 常驻复选框：不用按住 ⌘ 也能发现并进入多选。
+            Button(action: onToggle) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .tooltip(isSelected ? "Deselect" : "Select for bulk actions")
+            .accessibilityLabel(isSelected ? "Deselect entry" : "Select entry")
+
             MethodLabel(method: entry.spec.method)
                 .frame(width: 50, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {

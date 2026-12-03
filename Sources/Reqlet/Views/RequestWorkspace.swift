@@ -270,7 +270,7 @@ private struct URLBar: View {
             Button {
                 store.saveSelected()
             } label: {
-                Image(systemName: "bookmark")
+                Image(systemName: "tray.and.arrow.down")
                     .frame(width: 20)
             }
             .controlSize(.large)

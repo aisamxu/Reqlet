@@ -5,7 +5,6 @@ import os
 nonisolated struct TabsSnapshot: Codable {
     struct Tab: Codable {
         var id: UUID
-        var kind: TabKind
         var spec: RequestSpec
         var savedRequestID: UUID?
     }

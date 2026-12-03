@@ -72,17 +72,17 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 **Appearance**
 - **Light, Dark or Auto** (follows macOS), in Settings (<kbd>⌘</kbd><kbd>,</kbd>) or View › Appearance.
 - A warm, low-contrast light theme and a matching dark theme, with a compact toolbar and tabs.
-- Switch the request and response between **stacked and side by side** from the toolbar or the Response header; the choice is remembered.
+- Switch the request and response between **stacked and side by side** from the toolbar; the choice is remembered.
 
 **History**
 - The last 500 requests are kept and can be grouped **by date or by host**, searched, reopened, copied as cURL, saved to a collection or deleted.
-- **Select several entries** with <kbd>⌘</kbd>-click or <kbd>⇧</kbd>-click and delete them together, or clear the whole history from the trash button.
+- **Select several entries** with the checkbox on each row, or with <kbd>⌘</kbd>-click / <kbd>⇧</kbd>-click, then open or delete them together. Clear the whole history from the trash button.
 - The **History menu** in the menu bar lists your recent requests. Query strings are left out of the menu, since they often carry tokens.
 - Tabs, collections, history, cookies and environments are stored as **plain JSON** on disk under `~/Library/Application Support/Reqlet/Store/`.
 
 ## Download
 
-Get the latest DMG for your Mac from [Releases](https://github.com/aisamxu/reqlet/releases/latest): **Reqlet-x.y.z-arm64.dmg** for Apple silicon or **Reqlet-x.y.z-x86_64.dmg** for Intel. Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon and Intel Macs with macOS 15 or later.
+Get the latest **Reqlet-x.y.z.dmg** for Apple silicon from [Releases](https://github.com/aisamxu/reqlet/releases/latest). Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon Macs with macOS 15 or later; Intel Macs aren't supported.
 
 ## Requirements
 
@@ -122,7 +122,7 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 | Reopen closed tab | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>T</kbd> |
 | Switch to tab 1–9 | <kbd>⌘</kbd><kbd>1</kbd>…<kbd>⌘</kbd><kbd>9</kbd> |
 | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
-| Environments tab | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd> |
+| Manage environments | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd> |
 | Next / previous tab | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>]</kbd> / <kbd>⇧</kbd><kbd>⌘</kbd><kbd>[</kbd> |
 | Import cURL from clipboard | <kbd>⌘</kbd><kbd>V</kbd> anywhere, or <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd> |
 | Save / Save As | <kbd>⌘</kbd><kbd>S</kbd> / <kbd>⇧</kbd><kbd>⌘</kbd><kbd>S</kbd> |
@@ -146,13 +146,13 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 
 ## Releasing
 
-Push a version tag and GitHub Actions runs the tests, builds Reqlet.app for Apple silicon and Intel separately, signs each with the Developer ID certificate, packages one DMG per architecture (`…-arm64.dmg` and `…-x86_64.dmg`) with `SHA256SUMS.txt`, and publishes a release:
+Push a version tag and GitHub Actions runs the tests, builds an arm64-only Reqlet.app, signs it with the Developer ID certificate, packages a single DMG (`Reqlet-<version>.dmg`) with `SHA256SUMS.txt`, and publishes a release:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Release signing uses these repository secrets (Settings → Secrets and variables → Actions): `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD`. Without them the workflow falls back to ad-hoc signing. Running the **Release** workflow by hand from the Actions tab builds the DMGs as a workflow artifact without publishing a release.
+Release signing uses these repository secrets (Settings → Secrets and variables → Actions): `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD`. Without them the workflow falls back to ad-hoc signing. Running the **Release** workflow by hand from the Actions tab builds the DMG as a workflow artifact without publishing a release.
 
 The tag sets the version shown in About Reqlet, and the release notes list the commit titles since the previous tag (edit them on GitHub afterwards if needed).
 
@@ -169,7 +169,7 @@ Tests/
 Resources/       Info.plist and the icon master (AppIcon.png)
 scripts/         build-app.sh (bundle + install), make-dmg.sh, release-notes.sh,
                  make-icon.sh, prepare-icon.swift
-.github/         Release workflow (tests, per-architecture builds, signing, DMG)
+.github/         Release workflow (tests, arm64 build, signing, DMG)
 ```
 
 ## Known limitations

@@ -21,7 +21,7 @@ struct VariableURLField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = URLScrollView()
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = false
@@ -29,7 +29,8 @@ struct VariableURLField: NSViewRepresentable {
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
 
-        let textView = HoverTextView(frame: .zero)
+        // 初始 frame 不能是零：documentView 高度为 0 时 NSTextView 不绘制任何文字。
+        let textView = HoverTextView(frame: NSRect(x: 0, y: 0, width: 1, height: 22))
         textView.delegate = context.coordinator
         textView.isEditable = true
         textView.isSelectable = true
@@ -77,6 +78,8 @@ struct VariableURLField: NSViewRepresentable {
         } else {
             context.coordinator.refreshHighlightIfNeeded()
         }
+        // SwiftUI 改变宽度后，documentView 需要重新铺满可视区；否则文字可能落在裁剪区外。
+        (scrollView as? URLScrollView)?.syncDocumentSize()
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
@@ -262,6 +265,34 @@ struct VariableURLField: NSViewRepresentable {
             )
             VariableInfoPanel.shared.show(info, at: NSRange(reference.range, in: text), in: textView)
         }
+    }
+}
+
+/// 单行横向滚动容器：保证 documentView 始终至少铺满可视区、高度固定为 22，
+/// 内容更长时让 NSTextView 自行横向增长。
+private final class URLScrollView: NSScrollView {
+    override func layout() {
+        super.layout()
+        syncDocumentSize()
+    }
+
+    /// 同步文档视图尺寸；只在尺寸真的变化时写回，避免触发布局循环。
+    func syncDocumentSize() {
+        guard let textView = documentView as? NSTextView else { return }
+        let visible = contentSize
+        guard visible.width > 1 else { return }
+
+        var frame = textView.frame
+        var changed = false
+        if abs(frame.height - 22) > 0.5 {
+            frame.size.height = 22
+            changed = true
+        }
+        if frame.width < visible.width {
+            frame.size.width = visible.width
+            changed = true
+        }
+        if changed { textView.frame = frame }
     }
 }
 

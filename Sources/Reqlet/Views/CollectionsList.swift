@@ -1,10 +1,23 @@
 import ReqletCore
 import SwiftUI
 
+enum CollectionSortOrder: String, CaseIterable, Identifiable {
+    case added, name
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .added: "Order Added"
+        case .name: "Name (A–Z)"
+        }
+    }
+}
+
 /// Saved requests, grouped by collection.
 struct CollectionsList: View {
     let store: AppStore
     let search: String
+    let sortOrder: CollectionSortOrder
     @State private var collapsed: Set<UUID> = []
     @State private var renaming: RenameTarget?
     @State private var renameText = ""
@@ -15,7 +28,16 @@ struct CollectionsList: View {
         case request(UUID)
     }
 
-    private var collections: [RequestCollection] { store.library.filtered(by: search) }
+    private var collections: [RequestCollection] {
+        let filtered = store.library.filtered(by: search)
+        switch sortOrder {
+        case .added:
+            return filtered
+        case .name:
+            // 只调整集合顺序，集合内的请求保持保存时的顺序。
+            return filtered.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
     private var openRequestID: UUID? { store.selectedTab?.savedRequestID }
 
     private func isExpanded(_ id: UUID) -> Binding<Bool> {
@@ -39,7 +61,7 @@ struct CollectionsList: View {
                     VStack(spacing: 8) {
                         Button("Save Current Request…") { store.saveSelectedAs() }
                             .disabled(store.selectedRequestTab?.spec.url.isEmpty ?? true)
-                        Button("Import Collections or Bruno…") { store.importCollections() }
+                        Button("Import Collections…") { store.importCollections() }
                             .buttonStyle(.link)
                     }
                 }

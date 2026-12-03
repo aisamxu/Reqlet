@@ -22,8 +22,7 @@ fi
 echo
 echo "## Install"
 echo
-echo 'Download the DMG for your Mac: `Reqlet-<version>-arm64.dmg` for Apple silicon,'
-echo 'or `Reqlet-<version>-x86_64.dmg` for Intel. Open it and drag **Reqlet** to Applications.'
+echo 'Download `Reqlet-<version>.dmg` for Apple silicon, open it and drag **Reqlet** to Applications.'
 echo
 echo "Builds are signed but not notarized, so the first launch needs a right-click → **Open**,"
 echo "or run \`sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app\`."
