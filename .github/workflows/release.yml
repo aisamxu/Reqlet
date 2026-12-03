@@ -1,11 +1,11 @@
 name: Release
 
-# Push a tag like v0.1.0 to publish one DMG per architecture. Running it by hand
-# (Actions › Release › Run workflow) only builds the DMGs as a workflow artifact,
+# Push a tag like v0.1.0 to publish the Apple silicon DMG. Running it by hand
+# (Actions › Release › Run workflow) only builds the DMG as a workflow artifact,
 # without publishing anything.
 #
-# Builds are signed with the Developer ID certificate in repository secrets when
-# configured; otherwise they fall back to ad-hoc signing. Neither build is notarized,
+# The build is signed with the Developer ID certificate in repository secrets when
+# configured; otherwise it falls back to ad-hoc signing. It is not notarized,
 # so macOS Gatekeeper still asks for a right-click → Open on first launch.
 on:
   push:
@@ -87,27 +87,23 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
           echo "Signing as: $IDENTITY"
 
-      - name: Build and package (arm64, x86_64)
+      - name: Build and package (arm64)
         env:
           REQLET_VERSION: ${{ steps.version.outputs.version }}
           REQLET_BUILD: ${{ github.run_number }}
           CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           NAME="Reqlet-$REQLET_VERSION"
-          for ARCH in arm64 x86_64; do
-            echo "::group::Build $ARCH"
-            ARCH="$ARCH" ./scripts/build-app.sh
-            ARCHS="$(lipo -archs build/Reqlet.app/Contents/MacOS/Reqlet)"
-            echo "Architectures: $ARCHS"
-            [[ "$ARCHS" == "$ARCH" ]] || { echo "::error::Expected a single $ARCH binary"; exit 1; }
-            codesign --verify --deep --strict --verbose=2 build/Reqlet.app
-            if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
-              codesign -dv --verbose=2 build/Reqlet.app 2>&1 | grep -F 'Authority=Developer ID Application'
-            fi
-            ./scripts/make-dmg.sh "$NAME-$ARCH.dmg"
-            echo "::endgroup::"
-          done
-          shasum -a 256 "$NAME"-*.dmg > SHA256SUMS.txt
+          ARCH=arm64 ./scripts/build-app.sh
+          ARCHS="$(lipo -archs build/Reqlet.app/Contents/MacOS/Reqlet)"
+          echo "Architectures: $ARCHS"
+          [[ "$ARCHS" == "arm64" ]] || { echo "::error::Expected an arm64-only binary"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 build/Reqlet.app
+          if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
+            codesign -dv --verbose=2 build/Reqlet.app 2>&1 | grep -F 'Authority=Developer ID Application'
+          fi
+          ./scripts/make-dmg.sh "$NAME.dmg"
+          shasum -a 256 "$NAME.dmg" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Release notes
@@ -132,6 +128,6 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            "$NAME"-*.dmg SHA256SUMS.txt \
+            "$NAME.dmg" SHA256SUMS.txt \
             --title "Reqlet $VERSION" \
             --notes-file release-notes.md
