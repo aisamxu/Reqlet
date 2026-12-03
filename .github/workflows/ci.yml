@@ -30,3 +30,11 @@ jobs:
 
       - name: Test
         run: swift test
+
+      - name: No Keychain usage
+        run: |
+          # 存储已改为明文 JSON，代码里不应再出现 Keychain API。
+          if grep -R -n -E '\b(SecItem|kSecClass)\b' Sources/Reqlet Sources/ReqletCore --include='*.swift'; then
+            echo "::error::Unexpected Keychain API usage"
+            exit 1
+          fi

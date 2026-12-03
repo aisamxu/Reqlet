@@ -39,11 +39,7 @@ struct ContentView: View {
             store.alert?.title ?? "",
             isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } }),
             presenting: store.alert
-        ) { alert in
-            // 加密密钥丢失等不可恢复错误：允许用户直接退出，避免在无法保存的状态下继续编辑。
-            if alert.offersQuit {
-                Button("Quit Reqlet", role: .destructive) { NSApplication.shared.terminate(nil) }
-            }
+        ) { _ in
             Button("OK") {}
         } message: { alert in
             Text(alert.message)

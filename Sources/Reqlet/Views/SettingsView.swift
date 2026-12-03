@@ -65,7 +65,7 @@ struct SettingsView: View {
             Section("Cookies") {
                 Toggle(isOn: $rememberCookies) {
                     Text("Remember cookies from responses")
-                    Text("Cookies a server sets are kept per domain, encrypted, and sent with later requests to it, like a browser. Edit them in a request's Cookies tab.")
+                    Text("Cookies a server sets are kept per domain on this Mac and sent with later requests to it, like a browser. Edit them in a request's Cookies tab.")
                 }
                 HStack {
                     let count = store.cookieJar.cookies.count

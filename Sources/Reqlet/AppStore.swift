@@ -141,8 +141,6 @@ struct AppAlert: Identifiable {
     let id = UUID()
     let title: String
     let message: String
-    /// 不可恢复的存储错误（例如加密密钥丢失）会在 alert 里额外提供「退出」。
-    var offersQuit = false
 }
 
 @Observable
@@ -199,23 +197,6 @@ final class AppStore {
         } ?? []
         if tabs.isEmpty { tabs = [RequestTab()] }
         selectedTabID = tabs.contains { $0.id == snapshot?.selectedID } ? snapshot?.selectedID : tabs.first?.id
-
-        if let reason = persistence.unavailableReason {
-            hasReportedSaveFailure = true
-            alert = AppAlert(
-                title: "Reqlet can't save changes",
-                message: "\(reason) Nothing is written to disk this session, so nothing is stored unencrypted.",
-                offersQuit: true
-            )
-        } else if persistence.hasLegacyPlaintext {
-            // Re-save files from older versions encrypted; this also deletes the plaintext copies.
-            // 逐类迁移，失败时保留明文并提示，而不是静默丢弃。
-            persist(persistence.saveHistory(history))
-            persist(persistence.saveCollections(library))
-            persist(persistence.saveCookies(cookieJar))
-            persist(persistence.saveEnvironments(environments))
-            saveTabs()
-        }
     }
 
     var selectedTab: RequestTab? {

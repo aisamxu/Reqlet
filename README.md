@@ -19,7 +19,7 @@
 
 ## Why
 
-Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an account, workspaces or a heavyweight Electron app. It starts instantly, follows the macOS look (light and dark), keeps everything on your Mac, encrypted, and can bring your Postman collections along.
+Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an account, workspaces or a heavyweight Electron app. It starts instantly, follows the macOS look (light and dark), keeps everything on your Mac, and can bring your Postman and Bruno collections along.
 
 ## Features
 
@@ -73,7 +73,7 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 **History**
 - The last 500 requests are kept and can be grouped **by date or by host**, searched, reopened, copied as cURL, saved to a collection or deleted.
 - The **History menu** in the menu bar lists your recent requests. Query strings are left out of the menu, since they often carry tokens.
-- Tabs, collections, history, cookies and environments are **encrypted on disk**, with the key kept in your Keychain.
+- Tabs, collections, history, cookies and environments are stored as **plain JSON** on disk under `~/Library/Application Support/Reqlet/Store/`.
 
 ## Download
 
@@ -125,18 +125,16 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 
 ## Data & privacy
 
-- **Tabs, collections, history, cookies and environments** (the last 500 requests, including headers) are stored **encrypted** in `~/Library/Application Support/Reqlet/`:
-  - The encryption is AES-256-GCM. The key is generated once and kept in your login Keychain.
-  - Files from older versions are encrypted and their plain-text copies deleted on first launch.
-  - If the Keychain item is missing but encrypted data already exists, Reqlet refuses to create a new key, tells you, and doesn't write that session; it never falls back to plain text or overwrites the old files.
+- **Tabs, collections, history, cookies and environments** (the last 500 requests, including headers) are stored as **plain JSON** in `~/Library/Application Support/Reqlet/Store/`:
+  - Files are written with owner-only permissions (`0600`), but they are not encrypted. Anything stored there is readable by software running as your macOS user.
   - If saving fails for any reason, Reqlet shows it once instead of silently pretending the change was saved.
   - A file that can't be opened is renamed (`*.unreadable-<timestamp>`) instead of being overwritten.
-  - The data files alone are unreadable. The key isn't synced via iCloud, but like your other saved passwords it is included when you back up or migrate your whole user account, so a restored account can still open them.
+  - This is a new store location: files from older Reqlet versions are left untouched and are not read.
 - **Environment variables are expanded only when sending or copying as cURL.** Tabs, history, collections and disk files keep the `{{name}}` placeholders, so secret values stored in an environment aren't duplicated into every saved request.
-- **Hidden values are only hidden on screen.** Secret headers and secret environment variables are still sent, saved (encrypted where applicable) and included in Copy as cURL.
+- **Hidden values are only hidden on screen.** Secret headers and secret environment variables are still sent, saved and included in Copy as cURL.
 - **Closed tabs** can be reopened until you quit. They aren't saved to disk.
 - **No cookies or cache between requests.** Each request uses a fresh connection, which is also what makes the full DNS/TCP/TLS timing available every time.
-- **Exported collection files are plain JSON**, not encrypted. By default they don't contain secret values.
+- **Exported collection files are plain JSON.** By default they don't contain secret values.
 - **HTML previews** run without JavaScript and with no persistent storage. Links open in your browser.
 - **Other data folders:** set `REQLET_DATA_DIR=/some/folder` to run against another folder, handy for demos.
 
@@ -158,8 +156,8 @@ The tag sets the version shown in About Reqlet, and the release notes list the c
 Sources/
   ReqletCore/   Parsing, formatting, networking and storage: cURL parser/exporter, JSON tree,
                  XML/HTML formatter, HTTP client with metrics, collections, environments,
-                 encrypted file store. No UI; fully unit tested.
-  Reqlet/       The SwiftUI app: state, Keychain-backed persistence and views.
+                 plain JSON file store. No UI; fully unit tested.
+  Reqlet/       The SwiftUI app: state, persistence and views.
 Tests/
   ReqletCoreTests/   Swift Testing suite (`swift test`)
 Resources/       Info.plist and the icon master (AppIcon.png)
