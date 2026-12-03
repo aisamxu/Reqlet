@@ -4,3 +4,9 @@ build/
 
 # Generated from Resources/AppIcon.png by scripts/make-icon.sh
 Resources/AppIcon.icns
+
+# Signing credentials: never commit private keys, certificates or provisioning profiles
+*.p12
+*.p8
+*.cer
+*.mobileprovision

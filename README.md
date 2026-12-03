@@ -77,7 +77,7 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 
 ## Download
 
-Get the latest **Reqlet-x.y.z.dmg** from [Releases](https://github.com/aisamxu/reqlet/releases/latest), open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is ad-hoc signed (not notarized), so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon and Intel Macs with macOS 15 or later.
+Get the latest **Reqlet-x.y.z.dmg** from [Releases](https://github.com/aisamxu/reqlet/releases/latest), open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon and Intel Macs with macOS 15 or later.
 
 ## Requirements
 
@@ -104,7 +104,7 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs otherwise. CI releases are ad-hoc signed, so macOS may ask for Keychain access after each rebuild, because ad-hoc signatures change every build.
+The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs otherwise. CI releases use a Developer ID certificate when the repository secrets are configured, so updates keep the same signing identity and macOS doesn't need to re-authorize Keychain access after every rebuild. Developer ID builds still aren't notarized, so the first launch needs a right-click → **Open**.
 
 ## Keyboard shortcuts
 
@@ -141,13 +141,13 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 
 ## Releasing
 
-Push a version tag and GitHub Actions runs the tests, builds a universal Reqlet.app (Apple silicon and Intel), ad-hoc signs it, packages a DMG with `SHA256SUMS.txt`, and publishes a release:
+Push a version tag and GitHub Actions runs the tests, builds a universal Reqlet.app (Apple silicon and Intel), signs it with the Developer ID certificate, packages a DMG with `SHA256SUMS.txt`, and publishes a release:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-No repository secrets or certificates are needed. Running the **Release** workflow by hand from the Actions tab builds the DMG as a workflow artifact without publishing a release.
+Release signing uses these repository secrets (Settings → Secrets and variables → Actions): `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD`. Without them the workflow falls back to ad-hoc signing. Running the **Release** workflow by hand from the Actions tab builds the DMG as a workflow artifact without publishing a release.
 
 The tag sets the version shown in About Reqlet, and the release notes list the commit titles since the previous tag (edit them on GitHub afterwards if needed).
 

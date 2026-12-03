@@ -4,8 +4,9 @@ name: Release
 # (Actions › Release › Run workflow) only builds the DMG as a workflow artifact,
 # without publishing anything.
 #
-# Builds are ad-hoc signed: no certificates or secrets are needed. macOS Gatekeeper
-# still asks for a right-click → Open on first launch, which the README explains.
+# Builds are signed with the Developer ID certificate in repository secrets when
+# configured; otherwise they fall back to ad-hoc signing. Neither build is notarized,
+# so macOS Gatekeeper still asks for a right-click → Open on first launch.
 on:
   push:
     tags: ["v*"]
@@ -46,23 +47,65 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Build Reqlet.app (universal, ad-hoc)
+      - name: Import signing certificate
+        id: signing
+        env:
+          CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          # 未配置证书时回退 ad-hoc，保证 fork 和手动触发的构建仍然可用。
+          if [[ -z "${CERTIFICATE_P12_BASE64:-}" ]]; then
+            echo "No signing certificate configured; building ad-hoc."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CERT_PATH="$RUNNER_TEMP/signing.p12"
+          echo "$CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH"
+
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # -A 让 codesign 能读取私钥；证书只导入本次 runner 的临时钥匙串。
+          security import "$CERT_PATH" -P "$CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # 临时钥匙串排在最前，同时保留 runner 原有的钥匙串。
+          EXISTING_KEYCHAINS=($(security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/"//g'))
+          security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1)"
+          [[ -n "$IDENTITY" ]] || { echo "::error::Developer ID identity not found"; exit 1; }
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "Signing as: $IDENTITY"
+
+      - name: Build Reqlet.app (universal)
         env:
           UNIVERSAL: "1"
           REQLET_VERSION: ${{ steps.version.outputs.version }}
           REQLET_BUILD: ${{ github.run_number }}
-          CODESIGN_IDENTITY: "-"
+          CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           ./scripts/build-app.sh
           ARCHS="$(lipo -archs build/Reqlet.app/Contents/MacOS/Reqlet)"
           echo "Architectures: $ARCHS"
           [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || { echo "::error::Build is not universal"; exit 1; }
           codesign --verify --deep --strict --verbose=2 build/Reqlet.app
+          if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
+            codesign -dv --verbose=2 build/Reqlet.app 2>&1 | grep -F 'Authority=Developer ID Application'
+          fi
 
       - name: Package
         id: package
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           NAME="Reqlet-$VERSION"
           ./scripts/make-dmg.sh "$NAME.dmg"
