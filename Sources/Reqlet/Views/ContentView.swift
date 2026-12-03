@@ -83,6 +83,8 @@ struct ContentView: View {
                 Text("This request has changes that haven't been saved to a collection.")
             }
         }
+        // 原生标题栏/工具栏与内容区同为白色，不再显示系统材质。
+        .toolbarBackground(Theme.chrome, for: .windowToolbar)
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(text: toast.text)

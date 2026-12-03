@@ -7,10 +7,10 @@ enum Theme {
     // Surfaces
     /// 编辑区、请求/响应内容：纯白，和侧边栏拉开一个柔和的层次。
     static let content = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x262626))
-    /// 侧边栏：暖白，接近 Courier 的低对比观感。
-    static let sidebar = Color(nsColor: dynamic(light: 0xF7F5F2, dark: 0x1F1F1F))
-    /// 顶部紧凑栏与标签栏：比编辑区略暖、比侧边栏略亮。
-    static let chrome = Color(nsColor: dynamic(light: 0xFCFBF9, dark: 0x232323))
+    /// 侧边栏：浅暖白，和右侧纯白内容区拉开柔和层次。
+    static let sidebar = Color(nsColor: dynamic(light: 0xFAFAF9, dark: 0x1F1F1F))
+    /// 顶部工具栏、标题栏与标签栏：与内容区同为纯白。
+    static let chrome = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x232323))
     /// 低对比分隔线，替代系统 Divider 在浅色下的深灰线。
     static let separator = Color(nsColor: dynamicAlpha(
         light: 0x000000, lightAlpha: 0.06,
