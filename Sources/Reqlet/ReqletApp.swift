@@ -18,7 +18,7 @@ struct ReqletApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 820)
-        .windowToolbarStyle(.unified(showsTitle: true))
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands { ReqletCommands(store: store) }
 
         Settings {
@@ -100,10 +100,21 @@ struct ReqletCommands: Commands {
             Divider()
             Button("Save") { store.saveSelected() }
                 .keyboardShortcut("s")
-                .disabled(store.selectedTab == nil || store.selectedTab?.savedRequestID != nil && store.selectedTab?.hasUnsavedChanges == false)
+                .disabled(
+                    store.selectedRequestTab == nil
+                        || (store.selectedRequestTab?.savedRequestID != nil
+                            && store.selectedRequestTab?.hasUnsavedChanges == false)
+                )
             Button("Save As…") { store.saveSelectedAs() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-                .disabled(store.selectedTab == nil)
+                .disabled(store.selectedRequestTab == nil)
+            Divider()
+            // ⌘1…⌘9 按标签栏顺序切换，包含 Environments 标签页。
+            ForEach(Array(store.tabs.prefix(9).enumerated()), id: \.element.id) { index, tab in
+                Button("\(index + 1)  \(tab.title)") { store.selectTab(at: index) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                    .disabled(store.selectedTabID == tab.id)
+            }
             Divider()
             Button("Import cURL from Clipboard") { store.importCurlFromClipboard() }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
@@ -125,21 +136,22 @@ struct ReqletCommands: Commands {
                 .disabled(store.environments.activeID == environment.id)
             }
             Divider()
-            Button("Manage Environments…") { store.isManagingEnvironments = true }
+            Button("Manage Environments…") { store.openEnvironmentsTab() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
         }
         CommandMenu("Request") {
             Button("Send") { store.sendSelected() }
                 .keyboardShortcut(.return)
-                .disabled(store.selectedTab?.spec.url.isEmpty ?? true)
-            Button("Cancel") { store.selectedTab?.cancel() }
+                .disabled(store.selectedRequestTab?.spec.url.isEmpty ?? true)
+            Button("Cancel") { store.selectedRequestTab?.cancel() }
                 .keyboardShortcut(".")
-                .disabled(!(store.selectedTab?.isLoading ?? false))
+                .disabled(!(store.selectedRequestTab?.isLoading ?? false))
             Divider()
             Button("Copy as cURL") {
-                if let spec = store.selectedTab?.spec { store.copyAsCurl(spec) }
+                if let spec = store.selectedRequestTab?.spec { store.copyAsCurl(spec) }
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(store.selectedRequestTab == nil)
             Divider()
             Button("Next Tab") { store.selectTab(offset: 1) }
                 .keyboardShortcut("]", modifiers: [.command, .shift])

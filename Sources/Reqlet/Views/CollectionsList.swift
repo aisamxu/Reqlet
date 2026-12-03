@@ -38,7 +38,7 @@ struct CollectionsList: View {
                     // Stacked: side by side they're wider than the sidebar and the text gets clipped.
                     VStack(spacing: 8) {
                         Button("Save Current Request…") { store.saveSelectedAs() }
-                            .disabled(store.selectedTab?.spec.url.isEmpty ?? true)
+                            .disabled(store.selectedRequestTab?.spec.url.isEmpty ?? true)
                         Button("Import Collections…") { store.importCollections() }
                             .buttonStyle(.link)
                     }
@@ -95,6 +95,7 @@ struct CollectionsList: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
             }
         }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {

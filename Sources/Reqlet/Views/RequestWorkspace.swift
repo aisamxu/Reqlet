@@ -10,6 +10,7 @@ struct RequestWorkspace: View {
     @Bindable var tab: RequestTab
     let store: AppStore
     @State private var section: RequestSection
+    @AppStorage("workspaceLayout") private var layout = WorkspaceLayout.vertical
 
     init(tab: RequestTab, store: AppStore) {
         self.tab = tab
@@ -30,59 +31,75 @@ struct RequestWorkspace: View {
     }
 
     var body: some View {
-        VSplitView {
-            VStack(alignment: .leading, spacing: 10) {
-                URLBar(tab: tab, store: store)
-                if !tab.unresolvedVariables.isEmpty {
-                    // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10))
-                        Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 4)
-                    .help("Define these names in the active environment, or they are sent as written.")
+        Group {
+            switch layout {
+            case .vertical:
+                VSplitView {
+                    editorPane
+                        .frame(minHeight: 200, idealHeight: 300)
+                    ResponsePanel(tab: tab)
+                        .frame(minHeight: 200)
                 }
-                TabSwitcher(
-                    selection: $section,
-                    items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
-                )
-                .accessibilityLabel("Request section")
-
-                Group {
-                    switch section {
-                    case .params:
-                        KeyValueEditor(title: "Query Params", items: paramsBinding)
-                    case .headers:
-                        KeyValueEditor(
-                            title: "Headers",
-                            items: $tab.spec.headers,
-                            note: "Content-Type is added automatically for bodies",
-                            masksSecrets: true,
-                            suggestions: headerSuggestions
-                        )
-                    case .cookies:
-                        CookiesEditor(tab: tab, store: store)
-                    case .body:
-                        BodyEditor(spec: $tab.spec)
-                    }
+            case .horizontal:
+                HSplitView {
+                    editorPane
+                        .frame(minWidth: 380, idealWidth: 520)
+                    ResponsePanel(tab: tab)
+                        .frame(minWidth: 380)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .padding(14)
-            .frame(minHeight: 200, idealHeight: 300)
-            .background(Theme.content)
-
-            ResponsePanel(tab: tab)
-                .frame(minHeight: 200)
         }
         // Persisting is a side effect of editing, so it can't be a computed value.
         .onChange(of: tab.spec) { store.scheduleTabsSave() }
+    }
+
+    private var editorPane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            URLBar(tab: tab, store: store)
+            if !tab.unresolvedVariables.isEmpty {
+                // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10))
+                    Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 4)
+                .help("Define these names in the active environment, or they are sent as written.")
+            }
+            TabSwitcher(
+                selection: $section,
+                items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
+            )
+            .accessibilityLabel("Request section")
+
+            Group {
+                switch section {
+                case .params:
+                    KeyValueEditor(title: "Query Params", items: paramsBinding)
+                case .headers:
+                    KeyValueEditor(
+                        title: "Headers",
+                        items: $tab.spec.headers,
+                        note: "Content-Type is added automatically for bodies",
+                        masksSecrets: true,
+                        suggestions: headerSuggestions
+                    )
+                case .cookies:
+                    CookiesEditor(tab: tab, store: store)
+                case .body:
+                    BodyEditor(spec: $tab.spec)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.content)
     }
 
     private func label(for item: RequestSection) -> String {

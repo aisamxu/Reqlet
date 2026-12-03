@@ -5,7 +5,19 @@ import SwiftUI
 /// Semantic colours (methods, status, syntax). Surfaces and accent come from the system.
 enum Theme {
     // Surfaces
+    /// 编辑区、请求/响应内容：纯白，和侧边栏拉开一个柔和的层次。
     static let content = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0x262626))
+    /// 侧边栏：暖白，接近 Courier 的低对比观感。
+    static let sidebar = Color(nsColor: dynamic(light: 0xF7F5F2, dark: 0x1F1F1F))
+    /// 顶部紧凑栏与标签栏：比编辑区略暖、比侧边栏略亮。
+    static let chrome = Color(nsColor: dynamic(light: 0xFCFBF9, dark: 0x232323))
+    /// 低对比分隔线，替代系统 Divider 在浅色下的深灰线。
+    static let separator = Color(nsColor: dynamicAlpha(
+        light: 0x000000, lightAlpha: 0.06,
+        dark: 0xFFFFFF, darkAlpha: 0.08
+    ))
+    /// 侧边栏搜索框 / 紧凑按钮底色。
+    static let searchField = Color(nsColor: dynamic(light: 0xEFEDE9, dark: 0x2E2E2E))
     static let success = Color(nsColor: dynamic(light: 0x007F31, dark: 0x4CC38A))
 
     // HTTP methods
@@ -34,6 +46,17 @@ enum Theme {
         NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return rgb(isDark ? dark : light)
+        }
+    }
+
+    /// 带透明度的动态颜色，用于低对比分隔线。
+    nonisolated private static func dynamicAlpha(
+        light: UInt32, lightAlpha: CGFloat,
+        dark: UInt32, darkAlpha: CGFloat
+    ) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return rgb(isDark ? dark : light).withAlphaComponent(isDark ? darkAlpha : lightAlpha)
         }
     }
 

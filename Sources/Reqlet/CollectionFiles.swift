@@ -76,7 +76,7 @@ extension AppStore {
             library.add(imported)
             persist(persistence.saveCollections(library))
             // Show what was just imported.
-            UserDefaults.standard.set("collections", forKey: "sidebarMode")
+            UserDefaults.standard.set(SidebarMode.collections.rawValue, forKey: "sidebarSelection")
         }
 
         let requestCount = imported.reduce(0) { $0 + $1.requests.count }
