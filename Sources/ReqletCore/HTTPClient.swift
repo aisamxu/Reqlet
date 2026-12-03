@@ -104,10 +104,40 @@ public enum HTTPClient {
         if let cookie = CookieJar.cookieHeader(jar: jarCookies, request: spec.requestCookies) {
             request.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
-        if let body = spec.encodedBody {
-            request.httpBody = Data(body.utf8)
+
+        // multipart 的 boundary 必须和 body 一致；用户显式写了 boundary 就沿用，否则生成新的。
+        let explicitContentType = spec.enabledHeaders
+            .first { $0.key.trimmed.caseInsensitiveCompare("Content-Type") == .orderedSame }?
+            .value
+        let boundary = explicitContentType.flatMap(Self.multipartBoundary(in:)) ?? "ReqletBoundary-\(UUID().uuidString)"
+        if let body = try spec.preparedBody(boundary: boundary) {
+            request.httpBody = body.data
+            if spec.bodyKind == .multipart, let contentType = body.contentType {
+                // 有显式 Content-Type 时保留类型，但补齐/统一 boundary；否则用生成值。
+                if let explicitContentType, explicitContentType.lowercased().contains("boundary=") {
+                    request.setValue(explicitContentType, forHTTPHeaderField: "Content-Type")
+                } else if let explicitContentType {
+                    request.setValue("\(explicitContentType); boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+                } else {
+                    request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+                }
+            }
         }
         return request
+    }
+
+    /// 从 `multipart/form-data; boundary=...` 里取 boundary，支持带引号的值。
+    static func multipartBoundary(in contentType: String) -> String? {
+        for part in contentType.split(separator: ";") {
+            let trimmed = part.trimmingCharacters(in: .whitespaces)
+            guard trimmed.lowercased().hasPrefix("boundary=") else { continue }
+            var value = String(trimmed.dropFirst("boundary=".count)).trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("\"") && value.hasSuffix("\"") && value.count >= 2 {
+                value = String(value.dropFirst().dropLast())
+            }
+            return value.isEmpty ? nil : value
+        }
+        return nil
     }
 
     /// Sends on a fresh ephemeral session so every request gets its own connection:

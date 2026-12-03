@@ -239,15 +239,27 @@ struct BodyEditor: View {
                 Text("This request has no body.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-            case .json, .text:
-                CodeTextView(text: $spec.bodyText, isEditable: true, language: spec.bodyKind == .json ? .json : .plain)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12))
-                    )
+            case .json, .xml, .text, .sparql:
+                CodeTextView(
+                    text: $spec.bodyText,
+                    isEditable: true,
+                    language: spec.bodyKind == .json ? .json : (spec.bodyKind == .xml ? .markup : .plain)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12))
+                )
             case .form:
                 KeyValueEditor(title: "Form Fields", items: $spec.formFields)
+            case .multipart:
+                Text("Multipart fields editor is coming next.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            case .file:
+                Text("File body editor is coming next.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
     }

@@ -59,7 +59,8 @@ public enum ResponseFormat: String, Sendable {
     public func prettyPrinted(_ text: String) -> String? {
         switch self {
         case .json:
-            return JSONFormatter.prettyPrinted(text)
+            // 响应展示把 `\uXXXX` 转成中文/emoji，和 Bruno 的 Pretty 一致；Raw 仍是原文。
+            return JSONFormatter.prettyPrinted(text, unescapeUnicode: true)
         case .xml:
             // 带 DTD/实体声明的文档不交给 XMLDocument：否则外部实体（XXE）会被读取、
             // 内部实体（billion laughs）会指数展开。只做我们自己的缩进，内容保持原样。

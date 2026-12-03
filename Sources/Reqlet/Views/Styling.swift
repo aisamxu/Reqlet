@@ -65,10 +65,14 @@ extension HTTPMethod {
 extension BodyKind {
     var title: String {
         switch self {
-        case .none: "None"
+        case .none: "No Body"
         case .json: "JSON"
+        case .xml: "XML"
         case .text: "Text"
+        case .sparql: "SPARQL"
         case .form: "Form"
+        case .multipart: "Multipart"
+        case .file: "File"
         }
     }
 }

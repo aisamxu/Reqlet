@@ -149,8 +149,12 @@ import Testing
 
         let login = collection.requests[2].spec
         #expect(login.headers.isEmpty) // noauth overrides the collection's bearer token
-        #expect(login.bodyKind == .form)
-        #expect(login.formFields.map(\.key) == ["user"])
+        #expect(login.bodyKind == .multipart)
+        #expect(login.multipartFields.map(\.name) == ["user", "avatar"])
+        #expect(login.multipartFields[0].value == "ada")
+        #expect(!login.multipartFields[0].isFile)
+        #expect(login.multipartFields[1].isFile)
+        #expect(login.multipartFields[1].value == "/tmp/a.png")
 
         let search = collection.requests[3].spec
         #expect(search.url == "https://shop.test/graphql?api_key=k1")
@@ -161,7 +165,6 @@ import Testing
         #expect(collection.requests[4].spec.url == "https://shop.test/health")
 
         #expect(result.notes.contains { $0.contains("{{variables}}") })
-        #expect(result.notes.contains { $0.contains("File fields") })
     }
 
     @Test func postmanFileWithoutRequestsIsEmpty() {

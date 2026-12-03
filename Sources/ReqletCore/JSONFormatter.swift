@@ -6,9 +6,96 @@ public enum JSONFormatter {
     }
 
     /// Re-indents valid JSON without reordering keys or touching values. Returns nil for invalid JSON.
-    public static func prettyPrinted(_ text: String, indent: String = "  ") -> String? {
+    /// With `unescapeUnicode`, `\uXXXX` escapes inside strings (including surrogate pairs) become real
+    /// characters; the raw view keeps them escaped.
+    public static func prettyPrinted(_ text: String, indent: String = "  ", unescapeUnicode: Bool = false) -> String? {
         guard isValid(text) else { return nil }
-        return reformat(Array(text.utf8), indent: Array(indent.utf8))
+        let formatted = reformat(Array(text.utf8), indent: Array(indent.utf8))
+        return unescapeUnicode ? unescapingUnicode(in: formatted) : formatted
+    }
+
+    /// 把 JSON 字符串里的 `\uXXXX` 转义解码成实际字符（含 UTF-16 代理对，如 emoji）。
+    /// 只处理字符串内部：`\\uXXXX` 是转义反斜杠 + 字面量，保持原样；其他转义（`\n` 等）也不动。
+    public static func unescapingUnicode(in text: String) -> String {
+        guard text.contains("\\u") else { return text }
+        let bytes = Array(text.utf8)
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        var inString = false
+        var i = 0
+
+        func hexValue(_ byte: UInt8) -> UInt32? {
+            switch byte {
+            case 0x30...0x39: return UInt32(byte - 0x30)
+            case 0x41...0x46: return UInt32(byte - 0x41 + 10)
+            case 0x61...0x66: return UInt32(byte - 0x61 + 10)
+            default: return nil
+            }
+        }
+
+        /// 读取 index 处的 `\uXXXX`，返回 16 位码元；格式不完整时返回 nil。
+        func readCodeUnit(at index: Int) -> UInt32? {
+            guard index + 5 < bytes.count, bytes[index] == 0x5C, bytes[index + 1] == 0x75 else { return nil }
+            var value: UInt32 = 0
+            for offset in 2...5 {
+                guard let digit = hexValue(bytes[index + offset]) else { return nil }
+                value = value << 4 | digit
+            }
+            return value
+        }
+
+        while i < bytes.count {
+            let byte = bytes[i]
+            if !inString {
+                if byte == 0x22 { inString = true }
+                out.append(byte)
+                i += 1
+                continue
+            }
+            switch byte {
+            case 0x22:
+                inString = false
+                out.append(byte)
+                i += 1
+            case 0x5C: // 反斜杠
+                if let unit = readCodeUnit(at: i) {
+                    if (0xD800...0xDBFF).contains(unit) {
+                        // 高位代理：必须紧跟低位代理才能组成合法字符，否则保持原样。
+                        if let low = readCodeUnit(at: i + 6), (0xDC00...0xDFFF).contains(low),
+                           let scalar = Unicode.Scalar(0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)) {
+                            out.append(contentsOf: String(scalar).utf8)
+                            i += 12
+                        } else {
+                            out.append(contentsOf: bytes[i..<i + 6])
+                            i += 6
+                        }
+                    } else if (0xDC00...0xDFFF).contains(unit) {
+                        // 孤立低位代理无法单独显示，保持原样。
+                        out.append(contentsOf: bytes[i..<i + 6])
+                        i += 6
+                    } else if let scalar = Unicode.Scalar(unit) {
+                        out.append(contentsOf: String(scalar).utf8)
+                        i += 6
+                    } else {
+                        out.append(contentsOf: bytes[i..<i + 6])
+                        i += 6
+                    }
+                } else {
+                    // 普通转义（如 \" \\ \n）或残缺的 \u：连同下一个字节原样复制。
+                    out.append(byte)
+                    if i + 1 < bytes.count {
+                        out.append(bytes[i + 1])
+                        i += 2
+                    } else {
+                        i += 1
+                    }
+                }
+            default:
+                out.append(byte)
+                i += 1
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     private static func isWhitespace(_ byte: UInt8) -> Bool {

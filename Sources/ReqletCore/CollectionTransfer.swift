@@ -66,6 +66,12 @@ public enum CollectionTransfer {
             spec.setParams(spec.params.map(blankIfSecret))
         }
         spec.formFields = spec.formFields.map(blankIfSecret)
+        // multipart 文本值同样可能含 token；文件行只保留路径，不读取内容。
+        spec.multipartFields = spec.multipartFields.map { field in
+            var field = field
+            if !field.isFile, SensitiveHeaders.isSensitive(field.name) { field.value = "" }
+            return field
+        }
         // JSON body 里也可能有 token/password；解析失败时整体替换，宁可丢内容也不泄漏。
         if spec.bodyKind == .json, !spec.bodyText.isEmpty {
             spec.bodyText = redactedJSONBody(spec.bodyText)
@@ -286,21 +292,49 @@ private struct PostmanImporter {
             let text = body["raw"] as? String ?? ""
             guard !text.isEmpty else { return }
             let language = ((body["options"] as? [String: Any])?["raw"] as? [String: Any])?["language"] as? String
-            spec.bodyKind = language == "json" || JSONFormatter.isValid(text) ? .json : .text
+            switch language?.lowercased() {
+            case "json":
+                spec.bodyKind = .json
+            case "xml":
+                spec.bodyKind = .xml
+            case "text", "html":
+                spec.bodyKind = .text
+            default:
+                spec.bodyKind = JSONFormatter.isValid(text) ? .json : .text
+            }
             spec.bodyText = text
-        case "urlencoded", "formdata":
-            var skippedFiles = false
+        case "urlencoded":
             spec.formFields = (body[mode] as? [Any] ?? []).compactMap { entry in
                 guard let entry = entry as? [String: Any] else { return nil }
-                if entry["type"] as? String == "file" {
-                    skippedFiles = true
-                    return nil
-                }
                 return KeyValue(entry["key"] as? String ?? "", entry["value"] as? String ?? "", isEnabled: entry["disabled"] as? Bool != true)
             }
             if !spec.formFields.isEmpty { spec.bodyKind = .form }
-            if skippedFiles { notes.insert("File fields in form-data bodies were skipped; Reqlet can't upload files yet.") }
-            if mode == "formdata" { notes.insert("Form-data bodies are sent URL-encoded in Reqlet.") }
+        case "formdata":
+            var missingFiles = false
+            spec.multipartFields = (body[mode] as? [Any] ?? []).compactMap { entry in
+                guard let entry = entry as? [String: Any] else { return nil }
+                let key = entry["key"] as? String ?? ""
+                let enabled = entry["disabled"] as? Bool != true
+                if entry["type"] as? String == "file" {
+                    // Postman 的 src 可能是字符串或字符串数组；Reqlet 一行只支持一个文件。
+                    let source: String?
+                    if let path = entry["src"] as? String {
+                        source = path
+                    } else if let paths = entry["src"] as? [Any] {
+                        source = paths.first as? String
+                    } else {
+                        source = nil
+                    }
+                    if let source, !source.isEmpty {
+                        return MultipartField(isEnabled: enabled, name: key, value: source, isFile: true)
+                    }
+                    missingFiles = true
+                    return nil
+                }
+                return MultipartField(isEnabled: enabled, name: key, value: entry["value"] as? String ?? "", isFile: false)
+            }
+            if !spec.multipartFields.isEmpty { spec.bodyKind = .multipart }
+            if missingFiles { notes.insert("Some Postman file fields had no local file path and were skipped.") }
         case "graphql":
             let graphql = body["graphql"] as? [String: Any] ?? [:]
             var payload: [String: Any] = ["query": graphql["query"] as? String ?? ""]

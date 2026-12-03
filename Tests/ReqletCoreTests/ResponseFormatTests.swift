@@ -60,6 +60,14 @@ import Testing
         """)
     }
 
+    @Test func jsonPrettyDecodesUnicodeEscapes() throws {
+        let input = "{\"message\":\"\\u4e2d\\u6587\",\"emoji\":\"\\ud83d\\ude00\"}"
+        let pretty = try #require(ResponseFormat.json.prettyPrinted(input))
+        #expect(pretty.contains("中文"))
+        #expect(pretty.contains("😀"))
+        #expect(!pretty.contains("\\u4e2d"))
+    }
+
     @Test func invalidBodiesHaveNoPrettyView() {
         #expect(ResponseFormat.xml.prettyPrinted("<a><b></a>") == nil)
         #expect(ResponseFormat.json.prettyPrinted("{oops") == nil)

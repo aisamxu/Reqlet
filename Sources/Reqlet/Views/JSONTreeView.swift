@@ -184,14 +184,14 @@ private struct JSONLineRow: View {
         let close = node.kind == .object ? "}" : "]"
 
         if line.kind != .close, let key = node.rawKey {
-            add(key, Color(nsColor: Theme.codeKey))
+            add(JSONFormatter.unescapingUnicode(in: key), Color(nsColor: Theme.codeKey))
             add(": ", .secondary)
         }
 
         switch line.kind {
         case .value:
             switch node.kind {
-            case .string: add(node.raw, Color(nsColor: Theme.codeString))
+            case .string: add(JSONFormatter.unescapingUnicode(in: node.raw), Color(nsColor: Theme.codeString))
             case .number: add(node.raw, Color(nsColor: Theme.codeNumber))
             case .bool, .null: add(node.raw, Color(nsColor: Theme.codeLiteral))
             case .object, .array: add(open + close, .secondary)
