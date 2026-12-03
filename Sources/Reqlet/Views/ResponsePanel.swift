@@ -226,76 +226,122 @@ struct ResponsePanel: View {
         return "\((currentIndex(results) ?? 0) + 1) of \(count)\(limitNote)"
     }
 
+    /// 宽窗口用单行；窄窗口（尤其是横向布局）自动换成两行，避免状态/时间/大小被压缩。
     private var header: some View {
-        HStack(spacing: 14) {
-            Text("Response").font(.headline)
+        Group {
             if let response = tab.response, !tab.isLoading {
-                ResponseInfoBar(response: response)
-                Spacer()
-                TabSwitcher(selection: $section, items: [
-                    .init(value: ResponseSection.body, title: "Body"),
-                    .init(value: ResponseSection.headers, title: "Headers (\(response.headers.count))"),
-                    .init(
-                        value: ResponseSection.cookies,
-                        title: response.receivedCookies.isEmpty ? "Cookies" : "Cookies (\(response.receivedCookies.count))",
-                        help: "Cookies the response set"
-                    ),
-                ])
-                .accessibilityLabel("Response section")
-                // Body controls stay in place on the Headers and Cookies tabs (disabled), so the bar doesn't jump.
-                if response.format != .binary {
-                    Group {
-                        FormatBadge(response: response)
-                            .opacity(section != .body ? 0.5 : 1)
-                        let modes = BodyViewMode.available(for: response)
-                        if modes.count > 1 {
-                            TabSwitcher(
-                                selection: Binding(get: { mode(for: response) }, set: { preferredMode = $0 }),
-                                items: modes.map { .init(value: $0, title: $0.title, help: $0.help(for: response.format)) }
-                            )
-                            .accessibilityLabel("Body view")
-                        }
-                    }
-                    .disabled(section != .body)
+                ViewThatFits(in: .horizontal) {
+                    wideHeader(response)
+                    compactHeader(response)
                 }
-                Button {
-                    if isSearching { closeSearch() } else { openSearch() }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .buttonStyle(.borderless)
-                .disabled(section == .cookies)
-                .tooltip(isSearching ? "Close search" : "Find in response (⌘F)")
-                .accessibilityLabel(isSearching ? "Close search" : "Find in response")
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(displayText(for: response) ?? "", forType: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                }
-                .buttonStyle(.borderless)
-                .tooltip("Copy response body")
-                .accessibilityLabel("Copy response body")
-                .disabled(response.text == nil)
-                Button {
-                    save(response)
-                } label: {
-                    Image(systemName: "square.and.arrow.down")
-                }
-                .buttonStyle(.borderless)
-                .tooltip("Save response body to a file")
-                .accessibilityLabel("Save response body")
-                .disabled(response.text == nil)
             } else {
-                Spacer()
+                HStack {
+                    Text("Response").font(.headline)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
             }
+        }
+    }
 
-            // 最右侧的布局切换，请求区和响应区的排列方式共用这份设置。
-            LayoutToggle()
-                .padding(.leading, 2)
+    private func wideHeader(_ response: HTTPResponse) -> some View {
+        HStack(spacing: 12) {
+            Text("Response").font(.headline)
+            sectionSwitcher(response)
+            Spacer(minLength: 10)
+            ResponseInfoBar(response: response)
+                .fixedSize()
+            formatAndMode(response)
+            actionButtons(response)
         }
         .padding(.horizontal, 14)
         .frame(height: 42)
+    }
+
+    private func compactHeader(_ response: HTTPResponse) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                Text("Response").font(.headline)
+                sectionSwitcher(response)
+                Spacer(minLength: 8)
+                actionButtons(response)
+            }
+            HStack(spacing: 12) {
+                ResponseInfoBar(response: response)
+                    .fixedSize()
+                Spacer(minLength: 8)
+                formatAndMode(response)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    private func sectionSwitcher(_ response: HTTPResponse) -> some View {
+        TabSwitcher(selection: $section, items: [
+            .init(value: ResponseSection.body, title: "Body"),
+            .init(value: ResponseSection.headers, title: "Headers (\(response.headers.count))"),
+            .init(
+                value: ResponseSection.cookies,
+                title: response.receivedCookies.isEmpty ? "Cookies" : "Cookies (\(response.receivedCookies.count))",
+                help: "Cookies the response set"
+            ),
+        ])
+        .accessibilityLabel("Response section")
+    }
+
+    /// Body 控件在 Headers / Cookies 分区保持原位但禁用，避免头部跳动。
+    @ViewBuilder
+    private func formatAndMode(_ response: HTTPResponse) -> some View {
+        if response.format != .binary {
+            Group {
+                FormatBadge(response: response)
+                    .opacity(section != .body ? 0.5 : 1)
+                let modes = BodyViewMode.available(for: response)
+                if modes.count > 1 {
+                    TabSwitcher(
+                        selection: Binding(get: { mode(for: response) }, set: { preferredMode = $0 }),
+                        items: modes.map { .init(value: $0, title: $0.title, help: $0.help(for: response.format)) }
+                    )
+                    .accessibilityLabel("Body view")
+                }
+            }
+            .disabled(section != .body)
+        }
+    }
+
+    private func actionButtons(_ response: HTTPResponse) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                if isSearching { closeSearch() } else { openSearch() }
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .disabled(section == .cookies)
+            .tooltip(isSearching ? "Close search" : "Find in response (⌘F)")
+            .accessibilityLabel(isSearching ? "Close search" : "Find in response")
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(displayText(for: response) ?? "", forType: .string)
+            } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
+            .tooltip("Copy response body")
+            .accessibilityLabel("Copy response body")
+            .disabled(response.text == nil)
+            Button {
+                save(response)
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .buttonStyle(.borderless)
+            .tooltip("Save response body to a file")
+            .accessibilityLabel("Save response body")
+            .disabled(response.text == nil)
+        }
     }
 
     private var treeControls: some View {
@@ -458,6 +504,7 @@ private struct FormatBadge: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 2)
         .background(Capsule().strokeBorder(Color.primary.opacity(0.15)))
+        .fixedSize()
         .help(isInvalid ? "Body isn't valid \(response.format.title)" : "Detected from \(response.contentType ?? "the body")")
         .accessibilityLabel(isInvalid ? "\(response.format.title), invalid" : response.format.title)
     }
