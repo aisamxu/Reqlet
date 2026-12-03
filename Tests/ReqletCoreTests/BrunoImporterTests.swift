@@ -244,4 +244,28 @@ import Testing
             try BrunoImporter.importCollection(at: directory)
         }
     }
+
+    @Test func importsASingleBruFile() throws {
+        let directory = try makeCollectionDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try write("""
+        meta {
+          name: Health check
+        }
+
+        get {
+          url: https://example.com/health
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "Health.bru")
+
+        let result = try BrunoImporter.importRequest(at: directory.appendingPathComponent("Health.bru"))
+        #expect(result.collection.name == "Health")
+        #expect(result.collection.requests.count == 1)
+        #expect(result.collection.requests[0].spec.method == .get)
+        #expect(result.collection.requests[0].spec.url == "https://example.com/health")
+        #expect(result.environments.isEmpty)
+    }
 }
