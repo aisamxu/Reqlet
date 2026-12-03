@@ -179,7 +179,7 @@ scripts/         build-app.sh (bundle + install), make-dmg.sh, release-notes.sh,
 
 ## Built with AI, free of AI
 
-Reqlet was written with the help of an AI coding assistant ([Claude Code](https://claude.com/claude-code)); commits made that way say so in their `Co-Authored-By` line.
+Reqlet was written with the help of an AI coding assistant ([Claude Code](https://claude.com/claude-code)).
 
 The app itself contains no AI. It has no AI features, it doesn't talk to any AI service, and it has no analytics or telemetry. It only connects to the servers you send requests to, plus, in HTML Preview, whatever images and stylesheets that page loads, just like a browser would.
 
