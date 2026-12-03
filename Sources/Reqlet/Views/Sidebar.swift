@@ -87,7 +87,8 @@ struct Sidebar: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .tooltip("\(mode.title) options")
+            // 用系统 tooltip 而不是自绘浮层，避免鼠标移向菜单时遮挡弹出内容。
+            .help("\(mode.title) options")
             .accessibilityLabel("\(mode.title) options")
         }
         .padding(.horizontal, 10)

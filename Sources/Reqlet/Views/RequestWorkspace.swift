@@ -122,7 +122,8 @@ struct RequestWorkspace: View {
             let count = CookiesEditor.sentCount(spec: tab.spec, store: store)
             return count > 0 ? "Cookies (\(count))" : "Cookies"
         case .body:
-            return tab.spec.bodyKind == .none ? "Body" : "Body · \(tab.spec.bodyKind.title)"
+            // 具体格式由右侧的 BodyKindMenu 显示，标签保持简短，窄窗口下也不挤。
+            return "Body"
         }
     }
 }

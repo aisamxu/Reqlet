@@ -40,13 +40,13 @@ struct CodeTextView: NSViewRepresentable {
         let textView = PairingTextView(frame: .zero)
         textView.isAutoPairingEnabled = isEditable && language == .json
         textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(width: .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = []
         textView.textContainer?.containerSize = NSSize(
             width: scrollView.contentSize.width,
-            height: .greatestFiniteMagnitude
+            height: CGFloat.greatestFiniteMagnitude
         )
         textView.textContainer?.widthTracksTextView = true
         scrollView.documentView = textView

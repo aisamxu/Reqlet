@@ -50,6 +50,24 @@ struct ContentView: View {
                     LayoutToggle()
                 }
             }
+            // 关闭确认挂在 detail 上，和下方“清空历史”的确认对话框分开，避免两个
+            // confirmationDialog 同时修饰同一个视图。
+            .confirmationDialog(
+                "Save changes before closing?",
+                isPresented: Binding(
+                    get: { store.pendingCloseTabID != nil && !store.pendingCloseAfterSave },
+                    set: { presented in
+                        // Save 会先置位 pendingCloseAfterSave 再让对话框消失，此时不能当作取消。
+                        if !presented, !store.pendingCloseAfterSave { store.cancelPendingClose() }
+                    }
+                )
+            ) {
+                Button("Save") { store.savePendingTabAndClose() }
+                Button("Don't Save", role: .destructive) { store.closePendingTabWithoutSaving() }
+                Button("Cancel", role: .cancel) { store.cancelPendingClose() }
+            } message: {
+                Text("This request has changes that haven't been saved to a collection.")
+            }
         }
         .overlay(alignment: .top) {
             if let toast = store.toast {
@@ -72,22 +90,6 @@ struct ContentView: View {
             if let tab = store.tabs.first(where: { $0.id == target.tabID }) {
                 SaveRequestSheet(store: store, tab: tab)
             }
-        }
-        .confirmationDialog(
-            "Save changes before closing?",
-            isPresented: Binding(
-                get: { store.pendingCloseTabID != nil && !store.pendingCloseAfterSave },
-                set: { presented in
-                    // Save 会先置位 pendingCloseAfterSave 再让对话框消失，此时不能当作取消。
-                    if !presented, !store.pendingCloseAfterSave { store.cancelPendingClose() }
-                }
-            )
-        ) {
-            Button("Save") { store.savePendingTabAndClose() }
-            Button("Don't Save", role: .destructive) { store.closePendingTabWithoutSaving() }
-            Button("Cancel", role: .cancel) { store.cancelPendingClose() }
-        } message: {
-            Text("This request has changes that haven't been saved to a collection.")
         }
         .confirmationDialog("Clear all history?", isPresented: $store.isConfirmingClearHistory) {
             Button("Clear History", role: .destructive) { store.clearHistory() }

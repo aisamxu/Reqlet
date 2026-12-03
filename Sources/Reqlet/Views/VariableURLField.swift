@@ -43,10 +43,10 @@ struct VariableURLField: NSViewRepresentable {
         textView.isHorizontallyResizable = true
         textView.autoresizingMask = [.width]
         textView.minSize = NSSize(width: 0, height: 22)
-        textView.maxSize = NSSize(width: .greatestFiniteMagnitude, height: 22)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 22)
         textView.textContainer?.widthTracksTextView = false
         textView.textContainer?.heightTracksTextView = false
-        textView.textContainer?.containerSize = NSSize(width: .greatestFiniteMagnitude, height: 22)
+        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 22)
         textView.textContainer?.lineFragmentPadding = 0
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false

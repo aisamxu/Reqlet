@@ -288,6 +288,8 @@ private struct EnvironmentVariableRow: View {
                 .labelsHidden()
                 .toggleStyle(.checkbox)
                 .frame(width: 44)
+                .disabled(isPlaceholder)
+                .opacity(isPlaceholder ? 0 : 1)
                 .help("Hide this value in the editor")
 
             Divider()
