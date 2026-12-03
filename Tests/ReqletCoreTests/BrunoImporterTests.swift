@@ -196,7 +196,7 @@ import Testing
         let result = try BrunoImporter.importCollection(at: directory)
         let spec = try #require(result.collection.requests.first).spec
         #expect(spec.bodyKind == .form)
-        #expect(spec.formFields.map(\.name) == ["user", "remember"])
+        #expect(spec.formFields.map(\.key) == ["user", "remember"])
         #expect(spec.formFields.last?.isEnabled == false)
         #expect(spec.url == "https://example.com/login?api_key=k1")
     }
