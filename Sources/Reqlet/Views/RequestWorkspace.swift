@@ -71,11 +71,19 @@ struct RequestWorkspace: View {
                 .padding(.horizontal, 4)
                 .help("Define these names in the active environment, or they are sent as written.")
             }
-            TabSwitcher(
-                selection: $section,
-                items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
-            )
-            .accessibilityLabel("Request section")
+            HStack(spacing: 8) {
+                TabSwitcher(
+                    selection: $section,
+                    items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
+                )
+                .accessibilityLabel("Request section")
+
+                Spacer(minLength: 4)
+
+                BodyKindMenu(kind: $tab.spec.bodyKind) {
+                    section = .body
+                }
+            }
 
             Group {
                 switch section {
@@ -122,13 +130,34 @@ struct RequestWorkspace: View {
 private struct URLBar: View {
     @Bindable var tab: RequestTab
     let store: AppStore
-    @FocusState private var isURLFocused: Bool
+    @State private var isURLFocused = false
     @State private var didCopy = false
 
     private var isURLEmpty: Bool { tab.spec.url.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var methods: [HTTPMethod] {
         HTTPMethod.common.contains(tab.spec.method) ? HTTPMethod.common : HTTPMethod.common + [tab.spec.method]
+    }
+
+    /// 激活环境里的变量名与显示值；secret 只掩码显示，发送仍用真实值。
+    private var variableDisplays: [String: VariableDisplay] {
+        guard let environment = store.environments.active else { return [:] }
+        var result: [String: VariableDisplay] = [:]
+        for variable in environment.variables where variable.isEnabled {
+            let name = variable.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { continue }
+            result[name] = VariableDisplay(
+                value: variable.isSecret ? SensitiveHeaders.mask : variable.value,
+                isSecret: variable.isSecret
+            )
+        }
+        return result
+    }
+
+    private var saveTooltip: String {
+        if isURLEmpty { return "Enter a URL to save" }
+        if tab.savedRequestID != nil, !tab.hasUnsavedChanges { return "No changes to save" }
+        return "Save request (⌘S)"
     }
 
     var body: some View {
@@ -152,26 +181,39 @@ private struct URLBar: View {
                     .frame(height: 18)
                     .padding(.horizontal, 10)
 
-                TextField(
-                    "Enter a URL or paste a cURL command",
-                    text: Binding(
-                        get: { tab.spec.url },
-                        set: { newValue in
-                            if let error = tab.updateURL(newValue) {
-                                store.alert = AppAlert(
-                                    title: "Couldn't import cURL",
-                                    message: error.localizedDescription
-                                )
+                ZStack(alignment: .leading) {
+                    if tab.spec.url.isEmpty {
+                        Text("Enter a URL or paste a cURL command")
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    VariableURLField(
+                        text: Binding(
+                            get: { tab.spec.url },
+                            set: { newValue in
+                                switch tab.updateURL(newValue) {
+                                case .importedCurl:
+                                    store.showToast("cURL imported")
+                                case .failed(let error):
+                                    store.alert = AppAlert(
+                                        title: "Couldn't import cURL",
+                                        message: error.localizedDescription
+                                    )
+                                case .unchanged, .edited:
+                                    break
+                                }
                             }
-                        }
+                        ),
+                        variables: variableDisplays,
+                        autoFocus: tab.spec.url.isEmpty,
+                        onSubmit: { store.send(tab) },
+                        onFocusChange: { isURLFocused = $0 }
                     )
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, design: .monospaced))
-                .focused($isURLFocused)
-                // The whole bar draws the focus ring; without this the field adds a second one.
-                .focusEffectDisabled()
-                .onSubmit { store.send(tab) }
+                    .frame(height: 22)
+                    .accessibilityLabel("URL")
+                }
                 .padding(.trailing, 10)
             }
             .padding(.vertical, 8)
@@ -223,9 +265,17 @@ private struct URLBar: View {
                 try? await Task.sleep(for: .seconds(1.5))
                 didCopy = false
             }
-        }
-        .onAppear {
-            if tab.spec.url.isEmpty { isURLFocused = true }
+
+            Button {
+                store.saveSelected()
+            } label: {
+                Image(systemName: "bookmark")
+                    .frame(width: 20)
+            }
+            .controlSize(.large)
+            .disabled(isURLEmpty || (tab.savedRequestID != nil && !tab.hasUnsavedChanges))
+            .tooltip(saveTooltip)
+            .accessibilityLabel("Save request")
         }
     }
 }

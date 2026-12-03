@@ -289,6 +289,10 @@ struct ResponsePanel: View {
             } else {
                 Spacer()
             }
+
+            // 最右侧的布局切换，请求区和响应区的排列方式共用这份设置。
+            LayoutToggle()
+                .padding(.leading, 2)
         }
         .padding(.horizontal, 14)
         .frame(height: 42)
@@ -345,7 +349,14 @@ struct ResponsePanel: View {
             ContentUnavailableView {
                 Label("No Response Yet", systemImage: "paperplane")
             } description: {
-                Text("Enter a URL and press ⌘↩ to send.\nPaste a cURL command into the URL field to import it.")
+                VStack(spacing: 12) {
+                    Text("Enter a URL and press ⌘↩ to send.\nPaste a cURL command into the URL field to import it.")
+                    HStack(spacing: 6) {
+                        ShortcutHint(title: "Send", keys: "⌘↩")
+                        ShortcutHint(title: "New Request", keys: "⌘T")
+                        ShortcutHint(title: "Environments", keys: "⌘⇧E")
+                    }
+                }
             }
         }
     }
@@ -493,5 +504,28 @@ private struct HeadersList: View {
                 }
             }
         }
+    }
+}
+
+/// 空响应状态下的快捷键提示，降低新用户的发现成本。
+private struct ShortcutHint: View {
+    let title: String
+    let keys: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(keys)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                )
+            Text(title)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

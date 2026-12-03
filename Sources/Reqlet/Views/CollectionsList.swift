@@ -39,7 +39,7 @@ struct CollectionsList: View {
                     VStack(spacing: 8) {
                         Button("Save Current Request…") { store.saveSelectedAs() }
                             .disabled(store.selectedRequestTab?.spec.url.isEmpty ?? true)
-                        Button("Import Collections…") { store.importCollections() }
+                        Button("Import Collections or Bruno…") { store.importCollections() }
                             .buttonStyle(.link)
                     }
                 }

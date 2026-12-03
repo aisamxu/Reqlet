@@ -91,11 +91,24 @@ extension BodyKind {
         case .none: "No Body"
         case .json: "JSON"
         case .xml: "XML"
-        case .text: "Text"
+        case .text: "TEXT"
         case .sparql: "SPARQL"
-        case .form: "Form"
-        case .multipart: "Multipart"
-        case .file: "File"
+        case .form: "Form URL Encoded"
+        case .multipart: "Multipart Form"
+        case .file: "File / Binary"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .none: "nosign"
+        case .json: "curlybraces"
+        case .xml: "chevron.left.forwardslash.chevron.right"
+        case .text: "text.alignleft"
+        case .sparql: "sparkles"
+        case .form: "list.bullet.rectangle"
+        case .multipart: "square.stack.3d.up"
+        case .file: "doc"
         }
     }
 }

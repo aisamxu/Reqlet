@@ -66,6 +66,26 @@ public enum BrunoImporter {
         )
     }
 
+    /// 导入单个 `.bru` 请求文件，包装成只含该请求的集合。
+    /// 单独选择文件时没有 bruno.json，因此集合名取文件名。
+    public static func importRequest(at url: URL) throws -> ImportResult {
+        let file = url.standardizedFileURL
+        guard file.pathExtension.lowercased() == "bru",
+              let text = try? String(contentsOf: file, encoding: .utf8)
+        else { throw ImportError.notABrunoCollection(file.lastPathComponent) }
+
+        var notes = Set<String>()
+        let name = file.deletingPathExtension().lastPathComponent
+        guard let request = parseRequest(text, fallbackName: name, notes: &notes) else {
+            throw ImportError.empty
+        }
+        return ImportResult(
+            collection: RequestCollection(name: name, requests: [request]),
+            environments: [],
+            notes: notes.sorted()
+        )
+    }
+
     /// 递归目录；文件夹名取 folder.bru 的 meta.name，否则用目录名。
     private static func collectRequests(
         in directory: URL,

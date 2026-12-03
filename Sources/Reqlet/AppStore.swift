@@ -8,6 +8,14 @@ nonisolated enum TabKind: String, Codable, Sendable {
     case environments
 }
 
+/// URL 栏编辑的结果：普通输入、粘贴 cURL 成功或失败。
+enum URLUpdateResult {
+    case unchanged
+    case edited
+    case importedCurl
+    case failed(Error)
+}
+
 @Observable
 final class RequestTab: Identifiable {
     let id: UUID
@@ -82,23 +90,23 @@ final class RequestTab: Identifiable {
     /// Returns a parse error when the text looked like cURL but couldn't be parsed; the caller
     /// shows it, and the text is still used as a URL so the user can fix it in place.
     @discardableResult
-    func updateURL(_ newValue: String) -> Error? {
+    func updateURL(_ newValue: String) -> URLUpdateResult {
         // Text fields write their value back when they lose focus; that's not an edit.
-        guard newValue != spec.url else { return nil }
+        guard newValue != spec.url else { return .unchanged }
         // 编辑后上一次发送的未定义变量提示可能已经过期。
         unresolvedVariables = []
         let isPaste = newValue.count - spec.url.count > 1
         if isPaste, CurlParser.looksLikeCurl(newValue) {
             do {
                 spec = try CurlParser.parse(newValue)
-                return nil
+                return .importedCurl
             } catch {
                 spec.setURL(newValue)
-                return error
+                return .failed(error)
             }
         }
         spec.setURL(newValue)
-        return nil
+        return .edited
     }
 
     /// Sends `resolvedSpec` when the environment variables have been expanded; history and the
@@ -164,6 +172,12 @@ struct AppAlert: Identifiable {
     let message: String
 }
 
+/// 顶部 toast 的内容；id 用来判断延迟隐藏时是否已被新提示替换。
+nonisolated struct ToastMessage: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let text: String
+}
+
 @Observable
 final class AppStore {
     var tabs: [RequestTab]
@@ -185,6 +199,8 @@ final class AppStore {
     var pendingCloseTabID: UUID?
     /// 关闭确认里选了 Save：保存 sheet 成功关闭目标标签页，取消则保留。
     var pendingCloseAfterSave = false
+    /// 顶部短暂提示；新的提示会覆盖旧的。
+    var toast: ToastMessage?
 
     private static let groupingKey = "historyGrouping"
     var historyGrouping: HistoryGrouping = HistoryGrouping(
@@ -543,8 +559,20 @@ final class AppStore {
     func importCurl(_ text: String) {
         do {
             open(try CurlParser.parse(text))
+            showToast("cURL imported")
         } catch {
             alert = AppAlert(title: "Couldn't import cURL", message: error.localizedDescription)
+        }
+    }
+
+    /// 显示 2 秒后自动消失；如果期间出现了新 toast，旧任务不会把它关掉。
+    func showToast(_ text: String) {
+        let message = ToastMessage(text: text)
+        toast = message
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.toast?.id == message.id else { return }
+            self.toast = nil
         }
     }
 

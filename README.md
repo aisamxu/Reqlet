@@ -24,18 +24,20 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 ## Features
 
 **Requests**
-- **Tabs** for working on several requests at once. They're restored when you reopen the app, and <kbd>⇧</kbd><kbd>⌘</kbd><kbd>T</kbd> reopens tabs you closed.
+- **Tabs** for working on several requests at once. They're restored when you reopen the app, <kbd>⇧</kbd><kbd>⌘</kbd><kbd>T</kbd> reopens tabs you closed, and <kbd>⌘</kbd><kbd>1</kbd>…<kbd>⌘</kbd><kbd>9</kbd> jumps to a tab. Closing a tab with unsaved changes asks before discarding them.
 - **Query params stay in sync with the URL.** Edit either one, and switch individual params and headers on or off.
 - **Secrets stay hidden.** Values of headers like `Authorization`, `Cookie`, `X-API-Key` or anything named with "token", "secret" or "key" show as dots until you hover over the value or edit it. You can turn this off in Settings (<kbd>⌘</kbd><kbd>,</kbd>).
 - **Header autocomplete.** Common header names as you type, then typical values for that header (`Content-Type`, `Accept`, `Authorization: Bearer …`). Headers you've used before are suggested too, but never the values of secret ones.
-- **Body** as JSON (highlighted, with Beautify), plain text, or form fields. Content-Type is set for you unless you set it yourself.
+- **Bodies** as JSON, XML, text, SPARQL, URL-encoded forms, multipart forms (text and file fields) or a raw file upload. Content-Type and multipart boundaries are set for you unless you override them in Headers.
+- **JSON editing** with syntax highlighting, Beautify, and automatic `{}`, `[]` and `""` pairing. Invalid JSON is flagged without blocking the send.
 
 **Environments**
-- **Named environments** live at the top of the sidebar. Pick the active one there, or press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd> to manage them.
+- **Environments** open as a regular tab (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd>); the active environment is picked from the menu in the toolbar.
 - Use `{{name}}` in the URL, query params, headers, body and cookies. Variable values can reference other variables (up to 10 levels).
+- **URL variable assistance:** defined `{{variables}}` are highlighted in green, undefined ones in orange. Typing `{{` lists matching names; <kbd>Tab</kbd> completes the name. Hover a variable to see its value.
 - **Undefined names** are sent as written and the URL bar shows a warning; the request isn't blocked.
-- **Secret variables** are masked in the editor with the same setting as secret headers. They're still sent in the request; tabs, history and collections keep the `{{name}}` placeholder.
-- **Copy as cURL** expands variables using the active environment. Environments aren't included in collection exports.
+- **Secret variables** are always masked in the environment editor until you hover or edit them. They're still sent in the request and included in Copy as cURL; tabs, history and collections keep the `{{name}}` placeholder.
+- **Copy as cURL** expands variables using the active environment. Environments aren't included in Reqlet collection exports.
 
 **Cookies**
 - A **Cookies tab** on every request, saved with it. cURL's `-b` lands there, and Copy as cURL puts it back.
@@ -48,7 +50,8 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 - Give a collection a color; its tabs show a dot in that color.
 - Rename, duplicate, delete, copy as cURL, or save any history entry to a collection from the right-click menu.
 - **Export and import** collections as JSON files. Secret values (tokens, API keys, cookies, passwords) are left out of exports unless you tick "Include secret values", so files are safe to share by default.
-- **Import from Postman** (Collection v2.0/v2.1): folders become "Folder / Request" names, Bearer/Basic/API-key auth becomes headers or parameters, and JSON, form and GraphQL bodies carry over. `{{variables}}` are kept as text.
+- **Import from Postman** (Collection v2.0/v2.1): folders become "Folder / Request" names, Bearer/Basic/API-key auth becomes headers or parameters, and JSON, form, multipart and GraphQL bodies carry over. `{{variables}}` are kept as text.
+- **Import from Bruno:** choose a collection folder (with `bruno.json`) or a single `.bru` request. Requests, folders, headers, query params, auth, bodies, multipart file fields and environments are imported; scripts, tests, assertions and docs are skipped with a summary.
 
 **cURL**
 - **Paste anywhere.** <kbd>⌘</kbd><kbd>V</kbd> with a cURL command on the clipboard opens it in a new tab.
@@ -68,10 +71,12 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 
 **Appearance**
 - **Light, Dark or Auto** (follows macOS), in Settings (<kbd>⌘</kbd><kbd>,</kbd>) or View › Appearance.
-- Follows the macOS look: a translucent sidebar, text tabs like Apple's own apps, and the open request in the window title.
+- A warm, low-contrast light theme and a matching dark theme, with a compact toolbar and tabs.
+- Switch the request and response between **stacked and side by side** from the toolbar or the Response header; the choice is remembered.
 
 **History**
 - The last 500 requests are kept and can be grouped **by date or by host**, searched, reopened, copied as cURL, saved to a collection or deleted.
+- **Select several entries** with <kbd>⌘</kbd>-click or <kbd>⇧</kbd>-click and delete them together, or clear the whole history from the trash button.
 - The **History menu** in the menu bar lists your recent requests. Query strings are left out of the menu, since they often carry tokens.
 - Tabs, collections, history, cookies and environments are stored as **plain JSON** on disk under `~/Library/Application Support/Reqlet/Store/`.
 
@@ -115,8 +120,9 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 | Cancel request | <kbd>⌘</kbd><kbd>.</kbd> |
 | New tab / close tab | <kbd>⌘</kbd><kbd>T</kbd> / <kbd>⌘</kbd><kbd>W</kbd> (or middle-click a tab) |
 | Reopen closed tab | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>T</kbd> |
+| Switch to tab 1–9 | <kbd>⌘</kbd><kbd>1</kbd>…<kbd>⌘</kbd><kbd>9</kbd> |
 | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
-| Manage environments | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd> |
+| Environments tab | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd> |
 | Next / previous tab | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>]</kbd> / <kbd>⇧</kbd><kbd>⌘</kbd><kbd>[</kbd> |
 | Import cURL from clipboard | <kbd>⌘</kbd><kbd>V</kbd> anywhere, or <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd> |
 | Save / Save As | <kbd>⌘</kbd><kbd>S</kbd> / <kbd>⇧</kbd><kbd>⌘</kbd><kbd>S</kbd> |
@@ -168,10 +174,11 @@ scripts/         build-app.sh (bundle + install), make-dmg.sh, release-notes.sh,
 
 ## Known limitations
 
-- `-F` multipart fields are imported as URL-encoded form fields, so file uploads aren't supported yet.
 - `@-` (reading data from stdin) isn't supported. Relative `@file` paths resolve against the app's working directory, so prefer absolute paths when pasting commands from a shell.
+- Multipart and file uploads read the file at send time and are limited to 50 MiB per file.
 - Environments aren't exported with collections, and collections can't be nested or reordered yet.
-- Postman import: file uploads in form-data, and auth types other than Bearer, Basic and API key, aren't carried over (the import tells you).
+- Postman import: auth types other than Bearer, Basic and API key, and Pre-request/Test scripts, aren't carried over (the import tells you).
+- Bruno import: scripts, tests, assertions and docs are skipped; secret environment values stored in Bruno's OS keychain aren't accessible, so those variables import empty.
 - Over HTTP/2 and HTTP/3, header sizes are the compressed on-the-wire bytes, so they're approximate.
 - Redirects are always followed. Each hop is listed, but the network and timing details describe the final response.
 - The JSON tree is limited to 128 levels of nesting. Deeper documents open in Pretty view instead.

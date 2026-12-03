@@ -119,7 +119,7 @@ struct ReqletCommands: Commands {
             Button("Import cURL from Clipboard") { store.importCurlFromClipboard() }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
             Divider()
-            Button("Import Collections…") { store.importCollections() }
+            Button("Import Reqlet, Postman or Bruno…") { store.importCollections() }
             Button("Export All Collections…") { store.exportCollections() }
                 .disabled(store.library.isEmpty)
         }

@@ -22,7 +22,6 @@ struct ContentView: View {
         NavigationSplitView {
             Sidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
-                .containerBackground(Theme.sidebar, for: .navigationSplitView)
         } detail: {
             VStack(spacing: 0) {
                 TabBar(store: store)
@@ -52,6 +51,14 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let toast = store.toast {
+                ToastView(text: toast.text)
+                    .padding(.top, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: store.toast)
         .alert(
             store.alert?.title ?? "",
             isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } }),
