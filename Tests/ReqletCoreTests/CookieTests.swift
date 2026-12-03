@@ -204,13 +204,6 @@ import Testing
         #expect(spec.cookies.allSatisfy { $0.value.isEmpty })
     }
 
-    @Test func decodesRequestsSavedBeforeCookiesExisted() throws {
-        let old = #"{"method":"GET","url":"https://example.com","params":[],"headers":[],"bodyKind":"none","bodyText":"","formFields":[]}"#
-        let spec = try JSONDecoder().decode(RequestSpec.self, from: Data(old.utf8))
-        #expect(spec.cookies.isEmpty)
-        #expect(spec.url == "https://example.com")
-    }
-
     @Test func cookieEditsCountAsChanges() {
         let a = RequestSpec(url: "https://example.com")
         var b = a

@@ -10,6 +10,7 @@ struct RequestWorkspace: View {
     @Bindable var tab: RequestTab
     let store: AppStore
     @State private var section: RequestSection
+    @AppStorage("workspaceLayout") private var layout = WorkspaceLayout.vertical
 
     init(tab: RequestTab, store: AppStore) {
         self.tab = tab
@@ -30,59 +31,83 @@ struct RequestWorkspace: View {
     }
 
     var body: some View {
-        VSplitView {
-            VStack(alignment: .leading, spacing: 10) {
-                URLBar(tab: tab, store: store)
-                if !tab.unresolvedVariables.isEmpty {
-                    // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10))
-                        Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 4)
-                    .help("Define these names in the active environment, or they are sent as written.")
+        Group {
+            switch layout {
+            case .vertical:
+                VSplitView {
+                    editorPane
+                        .frame(minHeight: 200, idealHeight: 300)
+                    ResponsePanel(tab: tab)
+                        .frame(minHeight: 200)
                 }
+            case .horizontal:
+                HSplitView {
+                    editorPane
+                        .frame(minWidth: 380, idealWidth: 520)
+                    ResponsePanel(tab: tab)
+                        .frame(minWidth: 380)
+                }
+            }
+        }
+        // Persisting is a side effect of editing, so it can't be a computed value.
+        .onChange(of: tab.spec) { store.scheduleTabsSave() }
+    }
+
+    private var editorPane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            URLBar(tab: tab, store: store)
+            if !tab.unresolvedVariables.isEmpty {
+                // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10))
+                    Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 4)
+                .help("Define these names in the active environment, or they are sent as written.")
+            }
+            HStack(spacing: 8) {
                 TabSwitcher(
                     selection: $section,
                     items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
                 )
                 .accessibilityLabel("Request section")
 
-                Group {
-                    switch section {
-                    case .params:
-                        KeyValueEditor(title: "Query Params", items: paramsBinding)
-                    case .headers:
-                        KeyValueEditor(
-                            title: "Headers",
-                            items: $tab.spec.headers,
-                            note: "Content-Type is added automatically for bodies",
-                            masksSecrets: true,
-                            suggestions: headerSuggestions
-                        )
-                    case .cookies:
-                        CookiesEditor(tab: tab, store: store)
-                    case .body:
-                        BodyEditor(spec: $tab.spec)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            .padding(14)
-            .frame(minHeight: 200, idealHeight: 300)
-            .background(Theme.content)
+                Spacer(minLength: 4)
 
-            ResponsePanel(tab: tab)
-                .frame(minHeight: 200)
+                BodyKindMenu(kind: $tab.spec.bodyKind) {
+                    section = .body
+                }
+            }
+
+            Group {
+                switch section {
+                case .params:
+                    KeyValueEditor(title: "Query Params", items: paramsBinding)
+                case .headers:
+                    KeyValueEditor(
+                        title: "Headers",
+                        items: $tab.spec.headers,
+                        note: "Content-Type is added automatically for bodies",
+                        masksSecrets: true,
+                        suggestions: headerSuggestions
+                    )
+                case .cookies:
+                    CookiesEditor(tab: tab, store: store)
+                case .body:
+                    BodyEditor(spec: $tab.spec)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        // Persisting is a side effect of editing, so it can't be a computed value.
-        .onChange(of: tab.spec) { store.scheduleTabsSave() }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.content)
     }
 
     private func label(for item: RequestSection) -> String {
@@ -97,7 +122,8 @@ struct RequestWorkspace: View {
             let count = CookiesEditor.sentCount(spec: tab.spec, store: store)
             return count > 0 ? "Cookies (\(count))" : "Cookies"
         case .body:
-            return tab.spec.bodyKind == .none ? "Body" : "Body · \(tab.spec.bodyKind.title)"
+            // 具体格式由右侧的 BodyKindMenu 显示，标签保持简短，窄窗口下也不挤。
+            return "Body"
         }
     }
 }
@@ -105,13 +131,34 @@ struct RequestWorkspace: View {
 private struct URLBar: View {
     @Bindable var tab: RequestTab
     let store: AppStore
-    @FocusState private var isURLFocused: Bool
+    @State private var isURLFocused = false
     @State private var didCopy = false
 
     private var isURLEmpty: Bool { tab.spec.url.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var methods: [HTTPMethod] {
         HTTPMethod.common.contains(tab.spec.method) ? HTTPMethod.common : HTTPMethod.common + [tab.spec.method]
+    }
+
+    /// 激活环境里的变量名与显示值；secret 只掩码显示，发送仍用真实值。
+    private var variableDisplays: [String: VariableDisplay] {
+        guard let environment = store.environments.active else { return [:] }
+        var result: [String: VariableDisplay] = [:]
+        for variable in environment.variables where variable.isEnabled {
+            let name = variable.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { continue }
+            result[name] = VariableDisplay(
+                value: variable.isSecret ? SensitiveHeaders.mask : variable.value,
+                isSecret: variable.isSecret
+            )
+        }
+        return result
+    }
+
+    private var saveTooltip: String {
+        if isURLEmpty { return "Enter a URL to save" }
+        if tab.savedRequestID != nil, !tab.hasUnsavedChanges { return "No changes to save" }
+        return "Save request (⌘S)"
     }
 
     var body: some View {
@@ -135,26 +182,39 @@ private struct URLBar: View {
                     .frame(height: 18)
                     .padding(.horizontal, 10)
 
-                TextField(
-                    "Enter a URL or paste a cURL command",
-                    text: Binding(
-                        get: { tab.spec.url },
-                        set: { newValue in
-                            if let error = tab.updateURL(newValue) {
-                                store.alert = AppAlert(
-                                    title: "Couldn't import cURL",
-                                    message: error.localizedDescription
-                                )
+                ZStack(alignment: .leading) {
+                    if tab.spec.url.isEmpty {
+                        Text("Enter a URL or paste a cURL command")
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    VariableURLField(
+                        text: Binding(
+                            get: { tab.spec.url },
+                            set: { newValue in
+                                switch tab.updateURL(newValue) {
+                                case .importedCurl:
+                                    store.showToast("cURL imported")
+                                case .failed(let error):
+                                    store.alert = AppAlert(
+                                        title: "Couldn't import cURL",
+                                        message: error.localizedDescription
+                                    )
+                                case .unchanged, .edited:
+                                    break
+                                }
                             }
-                        }
+                        ),
+                        variables: variableDisplays,
+                        autoFocus: tab.spec.url.isEmpty,
+                        onSubmit: { store.send(tab) },
+                        onFocusChange: { isURLFocused = $0 }
                     )
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, design: .monospaced))
-                .focused($isURLFocused)
-                // The whole bar draws the focus ring; without this the field adds a second one.
-                .focusEffectDisabled()
-                .onSubmit { store.send(tab) }
+                    .frame(height: 22)
+                    .accessibilityLabel("URL")
+                }
                 .padding(.trailing, 10)
             }
             .padding(.vertical, 8)
@@ -206,9 +266,17 @@ private struct URLBar: View {
                 try? await Task.sleep(for: .seconds(1.5))
                 didCopy = false
             }
-        }
-        .onAppear {
-            if tab.spec.url.isEmpty { isURLFocused = true }
+
+            Button {
+                store.saveSelected()
+            } label: {
+                Image(systemName: "bookmark")
+                    .frame(width: 20)
+            }
+            .controlSize(.large)
+            .disabled(isURLEmpty || (tab.savedRequestID != nil && !tab.hasUnsavedChanges))
+            .tooltip(saveTooltip)
+            .accessibilityLabel("Save request")
         }
     }
 }

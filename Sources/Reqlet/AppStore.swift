@@ -2,9 +2,24 @@ import AppKit
 import ReqletCore
 import Observation
 
+/// 标签页类型：普通请求，或内嵌的环境变量管理页。
+nonisolated enum TabKind: String, Codable, Sendable {
+    case request
+    case environments
+}
+
+/// URL 栏编辑的结果：普通输入、粘贴 cURL 成功或失败。
+enum URLUpdateResult {
+    case unchanged
+    case edited
+    case importedCurl
+    case failed(Error)
+}
+
 @Observable
 final class RequestTab: Identifiable {
     let id: UUID
+    var kind: TabKind
     var spec: RequestSpec
     var response: HTTPResponse?
     var errorMessage: String?
@@ -21,15 +36,23 @@ final class RequestTab: Identifiable {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var requestToken = UUID()
 
-    init(id: UUID = UUID(), spec: RequestSpec = RequestSpec()) {
+    init(id: UUID = UUID(), kind: TabKind = .request, spec: RequestSpec = RequestSpec()) {
         self.id = id
+        self.kind = kind
         self.spec = spec
     }
 
     /// Linked to a saved request and edited since it was saved or opened.
     var hasUnsavedChanges: Bool {
-        guard savedRequestID != nil, let savedSpec else { return false }
+        guard kind == .request, savedRequestID != nil, let savedSpec else { return false }
         return !spec.hasSameContent(as: savedSpec)
+    }
+
+    /// 关闭标签页前是否需要确认：已保存的看是否有改动，未保存的只要不再空白就算有内容。
+    var isDirty: Bool {
+        guard kind == .request else { return false }
+        if savedRequestID != nil { return hasUnsavedChanges }
+        return !isPristine
     }
 
     func link(to request: SavedRequest) {
@@ -45,6 +68,7 @@ final class RequestTab: Identifiable {
     }
 
     var title: String {
+        guard kind == .request else { return "Environments" }
         if let savedName { return savedName }
         let summary = spec.urlSummary
         if spec.url.trimmingCharacters(in: .whitespaces).isEmpty { return "New Request" }
@@ -54,30 +78,35 @@ final class RequestTab: Identifiable {
 
     /// A fresh tab that can be reused instead of opening another one.
     var isPristine: Bool {
-        spec == RequestSpec() && response == nil && errorMessage == nil && !isLoading && savedRequestID == nil
+        kind == .request
+            && spec == RequestSpec()
+            && response == nil
+            && errorMessage == nil
+            && !isLoading
+            && savedRequestID == nil
     }
 
     /// URL edits from the address field. A pasted cURL command replaces the whole request.
     /// Returns a parse error when the text looked like cURL but couldn't be parsed; the caller
     /// shows it, and the text is still used as a URL so the user can fix it in place.
     @discardableResult
-    func updateURL(_ newValue: String) -> Error? {
+    func updateURL(_ newValue: String) -> URLUpdateResult {
         // Text fields write their value back when they lose focus; that's not an edit.
-        guard newValue != spec.url else { return nil }
+        guard newValue != spec.url else { return .unchanged }
         // 编辑后上一次发送的未定义变量提示可能已经过期。
         unresolvedVariables = []
         let isPaste = newValue.count - spec.url.count > 1
         if isPaste, CurlParser.looksLikeCurl(newValue) {
             do {
                 spec = try CurlParser.parse(newValue)
-                return nil
+                return .importedCurl
             } catch {
                 spec.setURL(newValue)
-                return error
+                return .failed(error)
             }
         }
         spec.setURL(newValue)
-        return nil
+        return .edited
     }
 
     /// Sends `resolvedSpec` when the environment variables have been expanded; history and the
@@ -141,8 +170,12 @@ struct AppAlert: Identifiable {
     let id = UUID()
     let title: String
     let message: String
-    /// 不可恢复的存储错误（例如加密密钥丢失）会在 alert 里额外提供「退出」。
-    var offersQuit = false
+}
+
+/// 顶部 toast 的内容；id 用来判断延迟隐藏时是否已被新提示替换。
+nonisolated struct ToastMessage: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let text: String
 }
 
 @Observable
@@ -156,13 +189,18 @@ final class AppStore {
     /// Environments and which one is active. Variables are expanded only when sending or
     /// copying as cURL; tabs, history and collections keep the `{{name}}` placeholders.
     var environments: EnvironmentStore
-    var isManagingEnvironments = false
     var alert: AppAlert?
     var saveRequestTarget: SaveRequestTarget?
     /// Preselected in the save sheet: the collection used last.
     var lastCollectionID: UUID?
     /// Shared by the sidebar menu and the History menu bar item.
     var isConfirmingClearHistory = false
+    /// 等待用户决定是否保存的标签页；非 nil 时显示关闭确认。
+    var pendingCloseTabID: UUID?
+    /// 关闭确认里选了 Save：保存 sheet 成功关闭目标标签页，取消则保留。
+    var pendingCloseAfterSave = false
+    /// 顶部短暂提示；新的提示会覆盖旧的。
+    var toast: ToastMessage?
 
     private static let groupingKey = "historyGrouping"
     var historyGrouping: HistoryGrouping = HistoryGrouping(
@@ -188,7 +226,7 @@ final class AppStore {
         cookieJar = jar
         let snapshot = persistence.loadTabs()
         tabs = snapshot?.tabs.map { saved in
-            let tab = RequestTab(id: saved.id, spec: saved.spec)
+            let tab = RequestTab(id: saved.id, kind: saved.kind, spec: saved.spec)
             if let id = saved.savedRequestID, let request = library.request(id)?.request {
                 // Keep the tab's own (possibly unsaved) edits; compare against the saved version.
                 tab.savedRequestID = id
@@ -199,33 +237,34 @@ final class AppStore {
         } ?? []
         if tabs.isEmpty { tabs = [RequestTab()] }
         selectedTabID = tabs.contains { $0.id == snapshot?.selectedID } ? snapshot?.selectedID : tabs.first?.id
-
-        if let reason = persistence.unavailableReason {
-            hasReportedSaveFailure = true
-            alert = AppAlert(
-                title: "Reqlet can't save changes",
-                message: "\(reason) Nothing is written to disk this session, so nothing is stored unencrypted.",
-                offersQuit: true
-            )
-        } else if persistence.hasLegacyPlaintext {
-            // Re-save files from older versions encrypted; this also deletes the plaintext copies.
-            // 逐类迁移，失败时保留明文并提示，而不是静默丢弃。
-            persist(persistence.saveHistory(history))
-            persist(persistence.saveCollections(library))
-            persist(persistence.saveCookies(cookieJar))
-            persist(persistence.saveEnvironments(environments))
-            saveTabs()
-        }
     }
 
     var selectedTab: RequestTab? {
         tabs.first { $0.id == selectedTabID }
     }
 
+    /// 只有请求标签页才能发送、保存、复制 cURL；环境标签页对请求操作一律禁用。
+    var selectedRequestTab: RequestTab? {
+        selectedTab.flatMap { $0.kind == .request ? $0 : nil }
+    }
+
     // MARK: Tabs
 
     func newTab(spec: RequestSpec = RequestSpec()) {
         let tab = RequestTab(spec: spec)
+        tabs.append(tab)
+        selectedTabID = tab.id
+        saveTabs()
+    }
+
+    /// 打开（或切到）唯一的环境标签页。
+    func openEnvironmentsTab() {
+        if let existing = tabs.first(where: { $0.kind == .environments }) {
+            selectedTabID = existing.id
+            scheduleTabsSave()
+            return
+        }
+        let tab = RequestTab(kind: .environments)
         tabs.append(tab)
         selectedTabID = tab.id
         saveTabs()
@@ -245,11 +284,15 @@ final class AppStore {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         let closing = tabs[index]
         closing.cancel()
-        if !closing.isPristine {
+        if closing.kind == .request, !closing.isPristine {
             closedTabs.append(ClosedTab(spec: closing.spec, index: index, savedRequestID: closing.savedRequestID))
             if closedTabs.count > Self.closedTabsLimit { closedTabs.removeFirst() }
         }
         tabs.remove(at: index)
+        if pendingCloseTabID == id {
+            pendingCloseTabID = nil
+            pendingCloseAfterSave = false
+        }
         if tabs.isEmpty {
             newTab()
             return
@@ -258,6 +301,48 @@ final class AppStore {
             selectedTabID = tabs[min(index, tabs.count - 1)].id
         }
         saveTabs()
+    }
+
+    /// 关闭入口统一走这里：有未保存内容时先弹确认，而不是直接丢弃。
+    func requestCloseTab(_ id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        guard tab.isDirty else {
+            closeTab(id)
+            return
+        }
+        pendingCloseTabID = id
+        pendingCloseAfterSave = false
+    }
+
+    /// 关闭确认里选“Save”：已关联集合的直接更新并关闭，未保存的打开保存 sheet。
+    func savePendingTabAndClose() {
+        guard let id = pendingCloseTabID, let tab = tabs.first(where: { $0.id == id }) else {
+            cancelPendingClose()
+            return
+        }
+        if let requestID = tab.savedRequestID, library.request(requestID) != nil {
+            library.updateRequest(requestID, spec: tab.spec)
+            tab.savedSpec = tab.spec
+            persist(persistence.saveCollections(library))
+            closeTab(id)
+        } else {
+            // 保存成功后由 saveTab 负责关闭；取消保存则由 ContentView 的 onDismiss 清理。
+            pendingCloseAfterSave = true
+            tab.unlink()
+            saveRequestTarget = SaveRequestTarget(tabID: id)
+        }
+    }
+
+    func closePendingTabWithoutSaving() {
+        guard let id = pendingCloseTabID else { return }
+        pendingCloseTabID = nil
+        pendingCloseAfterSave = false
+        closeTab(id)
+    }
+
+    func cancelPendingClose() {
+        pendingCloseAfterSave = false
+        pendingCloseTabID = nil
     }
 
     /// Reopens the most recently closed tab where it was. Replaces the tab
@@ -279,18 +364,19 @@ final class AppStore {
     }
 
     func closeSelectedTab() {
-        if let selectedTabID { closeTab(selectedTabID) }
+        if let selectedTabID { requestCloseTab(selectedTabID) }
     }
 
     // MARK: Collections
 
     /// ⌘S: updates the linked saved request, or asks where to save a new one.
     func saveSelected() {
-        guard let tab = selectedTab else { return }
+        guard let tab = selectedRequestTab else { return }
         if let id = tab.savedRequestID, library.request(id) != nil {
             library.updateRequest(id, spec: tab.spec)
             tab.savedSpec = tab.spec
             persist(persistence.saveCollections(library))
+            finishPendingClose(afterSaving: tab.id)
         } else {
             tab.unlink()
             saveRequestTarget = SaveRequestTarget(tabID: tab.id)
@@ -299,7 +385,7 @@ final class AppStore {
 
     /// ⇧⌘S: always saves a new copy.
     func saveSelectedAs() {
-        guard let tab = selectedTab else { return }
+        guard let tab = selectedRequestTab else { return }
         saveRequestTarget = SaveRequestTarget(tabID: tab.id)
     }
 
@@ -314,6 +400,15 @@ final class AppStore {
         lastCollectionID = target
         persist(persistence.saveCollections(library))
         saveTabs()
+        finishPendingClose(afterSaving: tabID)
+    }
+
+    /// 保存 sheet 成功后，如果这个标签页正是等待关闭的那个，就完成关闭。
+    private func finishPendingClose(afterSaving tabID: UUID) {
+        guard pendingCloseAfterSave, pendingCloseTabID == tabID else { return }
+        pendingCloseAfterSave = false
+        pendingCloseTabID = nil
+        closeTab(tabID)
     }
 
     /// Opens a saved request: switches to a tab that already has it, else reuses a blank tab or opens one.
@@ -392,6 +487,13 @@ final class AppStore {
         scheduleTabsSave()
     }
 
+    /// ⌘1…⌘9：按标签栏顺序直接切换。
+    func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        selectedTabID = tabs[index].id
+        scheduleTabsSave()
+    }
+
     /// Opens a request, reusing the current tab if it's still blank.
     func open(_ spec: RequestSpec) {
         if let current = selectedTab, current.isPristine {
@@ -405,7 +507,7 @@ final class AppStore {
     // MARK: Requests
 
     func send(_ tab: RequestTab) {
-        guard !tab.spec.url.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard tab.kind == .request, !tab.spec.url.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         // 发送用展开后的副本；历史与 tab 持久化保留含 {{变量}} 的原始 spec。
         let (resolved, missing) = tab.spec.resolvingVariables(activeVariables)
         tab.unresolvedVariables = missing
@@ -451,14 +553,26 @@ final class AppStore {
     }
 
     func sendSelected() {
-        if let selectedTab { send(selectedTab) }
+        if let selectedRequestTab { send(selectedRequestTab) }
     }
 
     func importCurl(_ text: String) {
         do {
             open(try CurlParser.parse(text))
+            showToast("cURL imported")
         } catch {
             alert = AppAlert(title: "Couldn't import cURL", message: error.localizedDescription)
+        }
+    }
+
+    /// 显示 2 秒后自动消失；如果期间出现了新 toast，旧任务不会把它关掉。
+    func showToast(_ text: String) {
+        let message = ToastMessage(text: text)
+        toast = message
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.toast?.id == message.id else { return }
+            self.toast = nil
         }
     }
 
@@ -527,6 +641,12 @@ final class AppStore {
         persist(persistence.saveHistory(history))
     }
 
+    func deleteHistory(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        history.removeAll { ids.contains($0.id) }
+        persist(persistence.saveHistory(history))
+    }
+
     func clearHistory() {
         history = []
         persist(persistence.saveHistory(history))
@@ -562,7 +682,9 @@ final class AppStore {
         pendingSave?.cancel()
         pendingSave = nil
         persist(persistence.saveTabs(TabsSnapshot(
-            tabs: tabs.map { TabsSnapshot.Tab(id: $0.id, spec: $0.spec, savedRequestID: $0.savedRequestID) },
+            tabs: tabs.map {
+                TabsSnapshot.Tab(id: $0.id, kind: $0.kind, spec: $0.spec, savedRequestID: $0.savedRequestID)
+            },
             selectedID: selectedTabID
         )))
     }

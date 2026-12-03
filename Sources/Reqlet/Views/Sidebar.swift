@@ -2,81 +2,47 @@ import ReqletCore
 import SwiftUI
 
 enum SidebarMode: String, CaseIterable, Identifiable {
-    case history, collections
+    case collections, history
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .history: "History"
         case .collections: "Collections"
+        case .history: "History"
         }
     }
 }
 
-/// History | Collections, sharing one search field.
+/// Collections | History, sharing one search field.
 struct Sidebar: View {
     @Bindable var store: AppStore
-    @AppStorage("sidebarMode") private var mode = SidebarMode.history
+    @AppStorage("sidebarSelection") private var mode = SidebarMode.collections
     @State private var search = ""
     @State private var isAddingCollection = false
     @State private var newCollectionName = ""
+    @State private var historySelection: Set<UUID> = []
 
     var body: some View {
         VStack(spacing: 0) {
-            EnvironmentPicker(store: store)
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
-                .padding(.bottom, 6)
+            header
 
-            TabSwitcher(
-                selection: $mode,
-                items: SidebarMode.allCases.map { TabSwitcher.Item(value: $0, title: $0.title) }
-            )
-            .accessibilityLabel("Sidebar")
-            .padding(.horizontal, 10)
-            .padding(.bottom, 6)
+            if mode == .history, !historySelection.isEmpty {
+                historySelectionBar
+            }
 
             Group {
                 switch mode {
                 case .collections: CollectionsList(store: store, search: search)
-                case .history: HistoryList(store: store, search: search)
+                case .history: HistoryList(store: store, search: search, selection: $historySelection)
                 }
             }
             // Fill the column so the switch stays at the top, also above empty states.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(Theme.sidebar)
         .searchable(text: $search, placement: .sidebar, prompt: mode == .history ? "Search history" : "Search collections")
-        .toolbar {
-            ToolbarItem {
-                Menu {
-                    switch mode {
-                    case .collections:
-                        Button("New Collection…") {
-                            newCollectionName = ""
-                            isAddingCollection = true
-                        }
-                        Button("Save Current Request…") { store.saveSelectedAs() }
-                            .disabled(store.selectedTab == nil)
-                        Divider()
-                        Button("Import…") { store.importCollections() }
-                        Button("Export All…") { store.exportCollections() }
-                            .disabled(store.library.isEmpty)
-                    case .history:
-                        Picker("Group By", selection: $store.historyGrouping) {
-                            ForEach(HistoryGrouping.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                        Divider()
-                        Button("Clear History…", role: .destructive) { store.isConfirmingClearHistory = true }
-                            .disabled(store.history.isEmpty)
-                    }
-                } label: {
-                    Label("\(mode.title) Options", systemImage: "ellipsis")
-                }
-                .tooltip("\(mode.title) options")
-            }
+        .onChange(of: mode) {
+            historySelection.removeAll()
         }
         .alert("New Collection", isPresented: $isAddingCollection) {
             TextField("Name", text: $newCollectionName)
@@ -84,98 +50,105 @@ struct Sidebar: View {
             Button("Cancel", role: .cancel) {}
         }
     }
-}
 
-/// Active environment selector above the History | Collections switch.
-private struct EnvironmentPicker: View {
-    @Bindable var store: AppStore
+    /// 第一行：Collections | History 分段 + 最右侧的 “...” 菜单。
+    private var header: some View {
+        HStack(spacing: 6) {
+            TabSwitcher(
+                selection: $mode,
+                items: SidebarMode.allCases.map { TabSwitcher.Item(value: $0, title: $0.title) }
+            )
+            .accessibilityLabel("Sidebar")
 
-    private var activeVariableCount: Int {
-        store.environments.active?.variables.filter {
-            $0.isEnabled && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }.count ?? 0
-    }
+            Spacer(minLength: 4)
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Menu {
+            if mode == .history, !store.history.isEmpty {
                 Button {
-                    store.selectEnvironment(nil)
+                    store.isConfirmingClearHistory = true
                 } label: {
-                    if store.environments.activeID == nil {
-                        Label("No Environment", systemImage: "checkmark")
-                    } else {
-                        Text("No Environment")
-                    }
+                    Image(systemName: "trash")
+                        .font(.system(size: 11))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
-                if !store.environments.environments.isEmpty {
-                    Divider()
-                    ForEach(store.environments.environments) { environment in
-                        Button {
-                            store.selectEnvironment(environment.id)
-                        } label: {
-                            if environment.id == store.environments.activeID {
-                                Label(environment.name, systemImage: "checkmark")
-                            } else {
-                                Text(environment.name)
-                            }
-                        }
-                    }
-                }
-                Divider()
-                Button("Manage Environments…") { store.isManagingEnvironments = true }
+                .buttonStyle(.borderless)
+                .tooltip("Clear history…")
+                .accessibilityLabel("Clear history")
+            }
+
+            Menu {
+                menuContent
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "globe")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Text(store.activeEnvironmentName)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    if activeVariableCount > 0 {
-                        Text("\(activeVariableCount)")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 26)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.05)))
-                .contentShape(Rectangle())
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .frame(maxWidth: .infinity)
-            .tooltip("Active environment")
-            .accessibilityLabel("Environment: \(store.activeEnvironmentName)")
+            .fixedSize()
+            // 用系统 tooltip 而不是自绘浮层，避免鼠标移向菜单时遮挡弹出内容。
+            .help("\(mode.title) options")
+            .accessibilityLabel("\(mode.title) options")
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
 
-            Button {
-                store.isManagingEnvironments = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 11))
-                    .frame(width: 22, height: 26)
-                    .contentShape(Rectangle())
+    @ViewBuilder
+    private var menuContent: some View {
+        switch mode {
+        case .collections:
+            Button("New Collection…") {
+                newCollectionName = ""
+                isAddingCollection = true
             }
-            .buttonStyle(.borderless)
-            .tooltip("Manage environments")
-            .accessibilityLabel("Manage environments")
+            Button("Save Current Request…") { store.saveSelectedAs() }
+                .disabled(store.selectedRequestTab == nil)
+            Divider()
+            Button("Import…") { store.importCollections() }
+            Button("Export All…") { store.exportCollections() }
+                .disabled(store.library.isEmpty)
+        case .history:
+            Picker("Group By", selection: $store.historyGrouping) {
+                ForEach(HistoryGrouping.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button("Clear History…", role: .destructive) { store.isConfirmingClearHistory = true }
+                .disabled(store.history.isEmpty)
         }
-        .onChange(of: store.environments) {
-            // 侧边栏里也可能通过菜单切换环境；这里兜底保存，管理面板外的修改同样生效。
-            store.scheduleEnvironmentsSave()
+    }
+
+    private var historySelectionBar: some View {
+        HStack(spacing: 8) {
+            Text("\(historySelection.count) selected")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button("Open") {
+                if let entry = store.history.first(where: { historySelection.contains($0.id) }) {
+                    store.open(entry.spec)
+                }
+            }
+            Button("Delete", role: .destructive) {
+                store.deleteHistory(historySelection)
+                historySelection.removeAll()
+            }
         }
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
     }
 }
 
 struct HistoryList: View {
     @Bindable var store: AppStore
     let search: String
+    @Binding var selection: Set<UUID>
     @State private var collapsedGroups: Set<String> = []
 
     private var grouping: HistoryGrouping { store.historyGrouping }
@@ -198,6 +171,22 @@ struct HistoryList: View {
         )
     }
 
+    private func entry(for id: UUID?) -> HistoryEntry? {
+        guard let id else { return nil }
+        return store.history.first { $0.id == id }
+    }
+
+    private func open(_ ids: Set<UUID>) {
+        guard let entry = store.history.first(where: { ids.contains($0.id) }) else { return }
+        store.open(entry.spec)
+    }
+
+    private func delete(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        store.deleteHistory(ids)
+        selection.subtract(ids)
+    }
+
     var body: some View {
         Group {
             if store.history.isEmpty {
@@ -209,26 +198,12 @@ struct HistoryList: View {
             } else if filtered.isEmpty {
                 ContentUnavailableView.search(text: search)
             } else {
-                List {
+                List(selection: $selection) {
                     ForEach(grouping.groups(for: filtered)) { group in
                         Section(isExpanded: isExpanded(group.id)) {
                             ForEach(group.entries) { entry in
-                                Button {
-                                    store.open(entry.spec)
-                                } label: {
-                                    HistoryRow(entry: entry, grouping: grouping)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button("Open in New Tab") { store.newTab(spec: entry.spec) }
-                                    Button("Save to Collection…") {
-                                        store.open(entry.spec)
-                                        store.saveSelectedAs()
-                                    }
-                                    Button("Copy as cURL") { store.copyAsCurl(entry.spec) }
-                                    Divider()
-                                    Button("Delete", role: .destructive) { store.deleteHistory(entry.id) }
-                                }
+                                HistoryRow(entry: entry, grouping: grouping)
+                                    .tag(entry.id)
                             }
                         } header: {
                             HStack {
@@ -244,6 +219,35 @@ struct HistoryList: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                // 双击或按回车打开；多选仍由 List 原生处理。
+                .contextMenu(forSelectionType: UUID.self) { ids in
+                    if ids.count == 1, let entry = entry(for: ids.first) {
+                        Button("Open") { store.open(entry.spec) }
+                        Button("Open in New Tab") { store.newTab(spec: entry.spec) }
+                        Button("Save to Collection…") {
+                            store.open(entry.spec)
+                            store.saveSelectedAs()
+                        }
+                        Button("Copy as cURL") { store.copyAsCurl(entry.spec) }
+                        Divider()
+                    }
+                    Button("Delete", role: .destructive) { delete(ids) }
+                        .disabled(ids.isEmpty)
+                } primaryAction: { ids in
+                    open(ids)
+                }
+                .onDeleteCommand { delete(selection) }
+                .onKeyPress(.return) {
+                    guard !selection.isEmpty else { return .ignored }
+                    open(selection)
+                    return .handled
+                }
+                .onChange(of: search) {
+                    // 搜索隐藏的行不应继续留在选择里。
+                    let visible = Set(filtered.map(\.id))
+                    selection.formIntersection(visible)
+                }
             }
         }
     }
@@ -295,7 +299,7 @@ private struct HistoryRow: View {
     private var tooltip: String {
         var lines = ["\(entry.spec.method.rawValue) \(entry.spec.url)"]
         if let error = entry.errorMessage { lines.append(error) }
-        lines.append("Click to open · Right-click for more")
+        lines.append("Double-click to open · Right-click for more")
         return lines.joined(separator: "\n")
     }
 }

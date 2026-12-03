@@ -123,13 +123,48 @@ import Testing
         #expect(spec.formFields.map(\.value) == ["1", "2"])
     }
 
-    @Test func dataBinaryKeepsFileContentAsIs() throws {
+    @Test func dataBinaryAloneBecomesFileBody() throws {
+        // 单独的 --data-binary @file 保留路径，发送时再读取（和 File body 一致）。
         let spec = try CurlParser.parse(
             "curl --data-binary @payload.txt -H 'Content-Type: text/plain' https://example.com",
+            fileReader: { _ in
+                Issue.record("The file should not be read while parsing")
+                return Data()
+            }
+        )
+        #expect(spec.bodyKind == .file)
+        #expect(spec.bodyFilePath == "payload.txt")
+        #expect(spec.bodyText.isEmpty)
+    }
+
+    @Test func dataBinaryMixedWithOtherDataReadsFile() throws {
+        let spec = try CurlParser.parse(
+            "curl --data-binary @payload.txt -d extra=1 https://example.com",
             fileReader: { _ in Data("line1\nline2".utf8) }
         )
         #expect(spec.bodyKind == .text)
-        #expect(spec.bodyText == "line1\nline2")
+        #expect(spec.bodyText == "line1\nline2&extra=1")
+    }
+
+    @Test func formFieldsBecomeMultipart() throws {
+        let spec = try CurlParser.parse(
+            "curl https://example.com/upload -F 'name=Ada' -F 'avatar=@/tmp/a.png;type=image/png'"
+        )
+        #expect(spec.method == .post)
+        #expect(spec.bodyKind == .multipart)
+        #expect(spec.multipartFields.map(\.name) == ["name", "avatar"])
+        #expect(spec.multipartFields[0].value == "Ada")
+        #expect(!spec.multipartFields[0].isFile)
+        #expect(spec.multipartFields[1].isFile)
+        #expect(spec.multipartFields[1].value == "/tmp/a.png")
+    }
+
+    @Test func formStringNeverReadsFiles() throws {
+        let spec = try CurlParser.parse(
+            "curl https://example.com -F 'name=Ada' --form-string 'note=@not-a-file'"
+        )
+        #expect(spec.multipartFields.last?.isFile == false)
+        #expect(spec.multipartFields.last?.value == "@not-a-file")
     }
 
     @Test func dataRawDoesNotReadFiles() throws {
@@ -165,7 +200,7 @@ import Testing
         }
         #expect(throws: CurlParseError.dataFileNotUTF8("bin.dat")) {
             try CurlParser.parse(
-                "curl --data-binary @bin.dat https://example.com",
+                "curl -d @bin.dat https://example.com",
                 fileReader: { _ in Data([0xFF, 0xFE]) }
             )
         }
@@ -218,6 +253,42 @@ import Testing
     @Test func getWithoutBodyHasNoMethodFlag() {
         let command = CurlExporter.command(for: RequestSpec(url: "https://example.com"))
         #expect(command == "curl 'https://example.com'")
+    }
+
+    @Test func multipartRoundTrip() throws {
+        var spec = RequestSpec(method: .post, url: "https://example.com/upload")
+        spec.bodyKind = .multipart
+        spec.multipartFields = [
+            MultipartField(name: "name", value: "Ada"),
+            MultipartField(name: "avatar", value: "/tmp/a.png", isFile: true),
+            MultipartField(isEnabled: false, name: "off", value: "x"),
+        ]
+
+        let command = CurlExporter.command(for: spec)
+        #expect(command.contains("-F 'name=Ada'"))
+        #expect(command.contains("-F 'avatar=@/tmp/a.png'"))
+        #expect(!command.contains("off"))
+        // multipart 不能带显式 Content-Type，否则 boundary 和 curl 生成的不一致。
+        #expect(!command.contains("Content-Type"))
+
+        let parsed = try CurlParser.parse(command)
+        #expect(parsed.bodyKind == .multipart)
+        #expect(parsed.multipartFields.map(\.name) == ["name", "avatar"])
+        #expect(parsed.multipartFields[1].isFile)
+    }
+
+    @Test func fileBodyRoundTrip() throws {
+        var spec = RequestSpec(method: .post, url: "https://example.com/upload")
+        spec.bodyKind = .file
+        spec.bodyFilePath = "/tmp/a.bin"
+
+        let command = CurlExporter.command(for: spec)
+        #expect(command.contains("--data-binary '@/tmp/a.bin'"))
+
+        let parsed = try CurlParser.parse(command)
+        #expect(parsed.method == .post)
+        #expect(parsed.bodyKind == .file)
+        #expect(parsed.bodyFilePath == "/tmp/a.bin")
     }
 
     @Test func headUsesIFlagWithoutBody() {

@@ -56,8 +56,11 @@ public struct JSONTree: Sendable {
         var result: [Int] = []
         func visit(_ node: JSONNode) {
             guard result.count < limit else { return }
-            let keyMatches = node.rawKey?.range(of: query, options: .caseInsensitive) != nil
-            let valueMatches = !node.isContainer && node.raw.range(of: query, options: .caseInsensitive) != nil
+            // 搜索使用和显示一致的解码文本，这样搜“中文”能命中 `中文`。
+            let key = node.rawKey.map { JSONFormatter.unescapingUnicode(in: $0) }
+            let raw = node.isContainer ? node.raw : JSONFormatter.unescapingUnicode(in: node.raw)
+            let keyMatches = key?.range(of: query, options: .caseInsensitive) != nil
+            let valueMatches = !node.isContainer && raw.range(of: query, options: .caseInsensitive) != nil
             if keyMatches || valueMatches { result.append(node.id) }
             node.children.forEach(visit)
         }

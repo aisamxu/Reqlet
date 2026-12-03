@@ -1,11 +1,10 @@
 import ReqletCore
 import SwiftUI
 
-/// Sheet for creating environments and editing their variables.
+/// “Environments” 标签页：左侧环境列表，右侧变量编辑器。
 /// Variables are expanded only when sending or copying as cURL, so tabs and history keep `{{name}}`.
 struct EnvironmentManagerView: View {
     @Bindable var store: AppStore
-    @Environment(\.dismiss) private var dismiss
     @State private var selection: UUID?
     @State private var isConfirmingDelete = false
 
@@ -15,37 +14,27 @@ struct EnvironmentManagerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Environments")
-                    .font(.headline)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(14)
+        HStack(spacing: 0) {
+            environmentList
+                .frame(width: 220)
 
-            Divider()
+            Rectangle()
+                .fill(Theme.separator)
+                .frame(width: 1)
 
-            HStack(spacing: 0) {
-                environmentList
-                    .frame(width: 200)
-
-                Divider()
-
-                if let id = selectedEnvironmentID {
-                    variableEditor(environment: environmentBinding(id))
-                } else {
-                    ContentUnavailableView(
-                        "No Environment",
-                        systemImage: "globe",
-                        description: Text("Add an environment to define variables.")
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+            if let id = selectedEnvironmentID {
+                variableEditor(environment: environmentBinding(id))
+            } else {
+                ContentUnavailableView(
+                    "No Environment",
+                    systemImage: "globe",
+                    description: Text("Add an environment to define variables.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 640, idealWidth: 680, minHeight: 460, idealHeight: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.content)
         .onAppear {
             selection = store.environments.activeID ?? store.environments.environments.first?.id
         }
@@ -91,8 +80,12 @@ struct EnvironmentManagerView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(Theme.chrome)
 
-            Divider()
+            Rectangle()
+                .fill(Theme.separator)
+                .frame(height: 1)
 
             HStack(spacing: 4) {
                 Button {
@@ -116,6 +109,7 @@ struct EnvironmentManagerView: View {
             }
             .padding(6)
         }
+        .background(Theme.chrome)
     }
 
     private func environmentBinding(_ id: UUID) -> Binding<RequestEnvironment> {
@@ -152,7 +146,7 @@ struct EnvironmentManagerView: View {
 
             EnvironmentVariableEditor(environment: environment)
 
-            Text("Use variables as {{name}} in the URL, params, headers, body and cookies. Secret values are masked here but sent in the request.")
+            Text("Use variables as {{name}} in the URL, params, headers, body and cookies. Secrets are masked here; sending and Copy as cURL still use the real value.")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -173,12 +167,15 @@ private struct EnvironmentVariableEditor: View {
 
     private func binding(for id: UUID) -> Binding<EnvironmentVariable> {
         Binding(
-            get: { environment.variables.first { $0.id == id } ?? EnvironmentVariable(id: id) },
+            get: { environment.variables.first { $0.id == id } ?? EnvironmentVariable(isEnabled: false, id: id) },
             set: { newValue in
                 if let index = environment.variables.firstIndex(where: { $0.id == id }) {
                     environment.variables[index] = newValue
                 } else if !newValue.name.isEmpty || !newValue.value.isEmpty {
-                    environment.variables.append(newValue)
+                    // 占位行只有真正输入后才变成正式行，并且默认启用。
+                    var appended = newValue
+                    appended.isEnabled = true
+                    environment.variables.append(appended)
                     placeholderID = UUID()
                 }
             }
@@ -240,18 +237,22 @@ private struct EnvironmentVariableRow: View {
     let onDelete: () -> Void
     @State private var isHoveringValue = false
     @FocusState private var valueIsFocused: Bool
-    @AppStorage(SettingsKey.maskSensitiveHeaders) private var maskSetting = true
 
+    /// secret 只影响显示，不影响发送与 Copy as cURL（它们始终用原始值）。
     private var isMasked: Bool {
-        variable.isSecret && maskSetting && !isHoveringValue && !valueIsFocused && !variable.value.isEmpty
+        variable.isSecret && !isHoveringValue && !valueIsFocused && !variable.value.isEmpty
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            Toggle("", isOn: $variable.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.checkbox)
-                .frame(width: 30)
+            if isPlaceholder {
+                Color.clear.frame(width: 30)
+            } else {
+                Toggle("", isOn: $variable.isEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .frame(width: 30)
+            }
 
             Divider()
 
@@ -287,6 +288,8 @@ private struct EnvironmentVariableRow: View {
                 .labelsHidden()
                 .toggleStyle(.checkbox)
                 .frame(width: 44)
+                .disabled(isPlaceholder)
+                .opacity(isPlaceholder ? 0 : 1)
                 .help("Hide this value in the editor")
 
             Divider()

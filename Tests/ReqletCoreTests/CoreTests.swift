@@ -58,6 +58,32 @@ import Testing
         #expect(JSONFormatter.prettyPrinted("{nope}") == nil)
     }
 
+    @Test func unescapesUnicodeInsideStringsOnly() {
+        let input = #"{"msg":"\u4e2d\u6587","emoji":"\ud83d\ude00","literal":"\\u4e2d","kept":"a\nb","hex":"\u4E2D"}"#
+        let output = JSONFormatter.unescapingUnicode(in: input)
+        #expect(output == #"{"msg":"中文","emoji":"😀","literal":"\\u4e2d","kept":"a\nb","hex":"中"}"#)
+        // 孤立代理项无法解码，保持原文。
+        #expect(JSONFormatter.unescapingUnicode(in: #""\ud83d""#) == #""\ud83d""#)
+        // 字符串外的转义不处理。
+        #expect(JSONFormatter.unescapingUnicode(in: #"\u4e2d"#) == #"\u4e2d"#)
+        // 没有 `\u` 时原样返回。
+        #expect(JSONFormatter.unescapingUnicode(in: #"{"a":"b"}"#) == #"{"a":"b"}"#)
+    }
+
+    @Test func prettyPrintedCanDecodeUnicode() throws {
+        let text = #"{"name":"\u4e2d\u6587"}"#
+        let escaped = try #require(JSONFormatter.prettyPrinted(text))
+        #expect(escaped.contains(#"\u4e2d"#))
+        let decoded = try #require(JSONFormatter.prettyPrinted(text, unescapeUnicode: true))
+        #expect(decoded.contains("中文"))
+        #expect(!decoded.contains(#"\u4e2d"#))
+    }
+
+    @Test func treeSearchUsesDecodedText() throws {
+        let tree = try #require(JSONTree(#"{"name":"\u4e2d\u6587","other":1}"#))
+        #expect(tree.matches(for: "中文") == [tree.root.children[0].id])
+    }
+
     @Test func highlighterDistinguishesKeysFromValues() {
         let tokens = JSONHighlighter.tokens(in: #"{"k": "v", "n": -1.5e3, "b": true}"#)
         let kinds = tokens.filter { $0.kind != .punctuation }.map(\.kind)
@@ -96,5 +122,69 @@ import Testing
     @Test func rejectsEmptyAndInvalidURLs() {
         #expect(throws: RequestBuildError.emptyURL) { try HTTPClient.makeURLRequest(from: RequestSpec(url: "  ")) }
         #expect(throws: RequestBuildError.invalidURL("http://")) { try HTTPClient.makeURLRequest(from: RequestSpec(url: "http://")) }
+    }
+}
+
+@Suite struct BodyEncodingTests {
+    private func temporaryFile(_ contents: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReqletBody-\(UUID().uuidString)")
+        try contents.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    @Test func multipartEncodesTextAndFileFields() throws {
+        let file = try temporaryFile("PNG")
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        var spec = RequestSpec(method: .post, url: "https://example.com/upload")
+        spec.bodyKind = .multipart
+        spec.multipartFields = [
+            MultipartField(name: "name", value: "Ada"),
+            MultipartField(name: "avatar", value: file.path, isFile: true),
+            MultipartField(isEnabled: false, name: "skip", value: "x"),
+        ]
+
+        let maybePrepared = try spec.preparedBody(boundary: "B")
+        let prepared = try #require(maybePrepared)
+        let text = String(decoding: prepared.data, as: UTF8.self)
+        #expect(prepared.contentType == "multipart/form-data; boundary=B")
+        #expect(text.contains("Content-Disposition: form-data; name=\"name\""))
+        #expect(text.contains("Content-Disposition: form-data; name=\"avatar\"; filename=\"\(file.lastPathComponent)\""))
+        #expect(text.contains("PNG"))
+        #expect(!text.contains("skip"))
+        #expect(text.hasSuffix("--B--\r\n"))
+    }
+
+    @Test func missingFileThrows() {
+        var spec = RequestSpec(method: .post)
+        spec.bodyKind = .file
+        spec.bodyFilePath = "/definitely/missing-\(UUID().uuidString)"
+        #expect(throws: BodyBuildError.self) {
+            _ = try spec.preparedBody(boundary: "B")
+        }
+    }
+
+    @Test func httpClientAddsMatchingMultipartBoundary() throws {
+        var spec = RequestSpec(
+            method: .post,
+            url: "https://example.com/upload",
+            headers: [KeyValue("Content-Type", "multipart/form-data")],
+            bodyKind: .multipart,
+            multipartFields: [MultipartField(name: "a", value: "1")]
+        )
+        var request = try HTTPClient.makeURLRequest(from: spec)
+        let contentType = try #require(request.value(forHTTPHeaderField: "Content-Type"))
+        #expect(contentType.hasPrefix("multipart/form-data; boundary="))
+        let boundary = String(contentType.dropFirst("multipart/form-data; boundary=".count))
+        let body = try #require(request.httpBody)
+        #expect(String(decoding: body, as: UTF8.self).hasSuffix("--\(boundary)--\r\n"))
+
+        // 显式 boundary 时沿用，不另外生成。
+        spec.headers = [KeyValue("Content-Type", "multipart/form-data; boundary=Fixed")]
+        request = try HTTPClient.makeURLRequest(from: spec)
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "multipart/form-data; boundary=Fixed")
+        let fixedBody = try #require(request.httpBody)
+        #expect(String(decoding: fixedBody, as: UTF8.self).hasPrefix("--Fixed\r\n"))
     }
 }

@@ -81,7 +81,9 @@ public enum CurlParser {
         var headers: [KeyValue] = []
         var cookies: [CookiePair] = []
         var dataParts: [String] = []
-        var formParts: [KeyValue] = []
+        var multipartParts: [MultipartField] = []
+        /// 只有 `--data-binary @file` 单独出现时才作为 File body；与其它数据混用时仍读取内容。
+        var binaryFilePath: String?
         var urlQueryParts: [String] = []
         var forceGet = false
         var jsonFlag = false
@@ -92,6 +94,11 @@ public enum CurlParser {
             index += 1
             guard index < args.count else { throw CurlParseError.missingValue(flag) }
             return args[index]
+        }
+        func flushBinaryFile() throws {
+            guard let path = binaryFilePath else { return }
+            dataParts.append(try dataArgument("@" + path, fileReader: fileReader, stripNewlines: false))
+            binaryFilePath = nil
         }
 
         while index < args.count {
@@ -114,25 +121,41 @@ public enum CurlParser {
                 }
             case "-d", "--data", "--data-ascii":
                 // curl 读取 @file 后会去掉 CR/LF。
+                try flushBinaryFile()
                 let value = try takeValue(flag, inline: inline)
                 dataParts.append(try dataArgument(value, fileReader: fileReader, stripNewlines: true))
             case "--data-binary":
                 // --data-binary 保留文件原样（包括换行）。
                 let value = try takeValue(flag, inline: inline)
-                dataParts.append(try dataArgument(value, fileReader: fileReader, stripNewlines: false))
+                if value.hasPrefix("@"), !value.hasPrefix("@@"), value.count > 1 {
+                    let path = String(value.dropFirst())
+                    guard path != "-" else { throw CurlParseError.stdinDataUnsupported }
+                    if dataParts.isEmpty, binaryFilePath == nil {
+                        // 单独出现时保留为文件路径，发送时再读取，和 File/Binary body 一致。
+                        binaryFilePath = path
+                    } else {
+                        dataParts.append(try dataArgument(value, fileReader: fileReader, stripNewlines: false))
+                    }
+                } else {
+                    try flushBinaryFile()
+                    dataParts.append(try dataArgument(value, fileReader: fileReader, stripNewlines: false))
+                }
             case "--data-raw":
                 // --data-raw 明确不把 @ 当文件路径。
+                try flushBinaryFile()
                 dataParts.append(try takeValue(flag, inline: inline))
             case "--data-urlencode":
+                try flushBinaryFile()
                 dataParts.append(urlencodeData(try takeValue(flag, inline: inline)))
             case "--json":
                 jsonFlag = true
+                try flushBinaryFile()
                 let value = try takeValue(flag, inline: inline)
                 dataParts.append(try dataArgument(value, fileReader: fileReader, stripNewlines: false))
             case "-F", "--form", "--form-string":
                 let value = try takeValue(flag, inline: inline)
-                if let eq = value.firstIndex(of: "=") {
-                    formParts.append(KeyValue(String(value[..<eq]), String(value[value.index(after: eq)...])))
+                if let field = multipartField(from: value, allowFile: flag != "--form-string") {
+                    multipartParts.append(field)
                 }
             case "-u", "--user":
                 let credentials = try takeValue(flag, inline: inline)
@@ -168,6 +191,16 @@ public enum CurlParser {
 
         guard var rawURL = url?.trimmed, !rawURL.isEmpty else { throw CurlParseError.missingURL }
 
+        // 单独的 --data-binary @file 没被其它数据项打断时，保留路径作为 File body。
+        let fileBodyPath: String?
+        if let path = binaryFilePath, dataParts.isEmpty {
+            fileBodyPath = path
+            binaryFilePath = nil
+        } else {
+            try flushBinaryFile()
+            fileBodyPath = nil
+        }
+
         if forceGet, !dataParts.isEmpty {
             urlQueryParts.append(contentsOf: dataParts)
             dataParts = []
@@ -187,7 +220,7 @@ public enum CurlParser {
             }
         }
 
-        let hasBody = !dataParts.isEmpty || !formParts.isEmpty
+        let hasBody = !dataParts.isEmpty || !multipartParts.isEmpty || fileBodyPath != nil
         // Cookies go to the Cookies tab, whether they came from -b or a Cookie header.
         let isCookie = { (header: KeyValue) in header.key.caseInsensitiveCompare("Cookie") == .orderedSame }
         cookies = headers.filter(isCookie).flatMap { CookiePair.parse($0.value) } + cookies
@@ -198,10 +231,12 @@ public enum CurlParser {
         )
         spec.setURL(rawURL)
 
-        if !formParts.isEmpty {
-            // Multipart (-F) is approximated as url-encoded form fields.
-            spec.bodyKind = .form
-            spec.formFields = formParts
+        if !multipartParts.isEmpty {
+            spec.bodyKind = .multipart
+            spec.multipartFields = multipartParts
+        } else if let fileBodyPath {
+            spec.bodyKind = .file
+            spec.bodyFilePath = fileBodyPath
         } else if !dataParts.isEmpty {
             let data = dataParts.joined(separator: jsonFlag ? "" : "&")
             let contentType = headers
@@ -249,6 +284,25 @@ public enum CurlParser {
         guard let text = String(data: data, encoding: .utf8) else { throw CurlParseError.dataFileNotUTF8(path) }
         guard stripNewlines else { return text }
         return text.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+    }
+
+    /// `-F name=value` / `-F name=@path;type=...`；`--form-string` 不允许文件。
+    private static func multipartField(from raw: String, allowFile: Bool) -> MultipartField? {
+        guard let eq = raw.firstIndex(of: "=") else { return nil }
+        let name = String(raw[..<eq])
+        guard !name.trimmed.isEmpty else { return nil }
+        var value = String(raw[raw.index(after: eq)...])
+        if allowFile, value.hasPrefix("@") {
+            value.removeFirst()
+            // 文件字段后面的 ;type= / ;filename= 属于 curl 选项，当前模型不保存。
+            if let semicolon = value.firstIndex(of: ";") {
+                value = String(value[..<semicolon])
+            }
+            let path = value.trimmed
+            guard !path.isEmpty else { return nil }
+            return MultipartField(name: name, value: path, isFile: true)
+        }
+        return MultipartField(name: name, value: value)
     }
 
     private static func parseHeader(_ raw: String) -> KeyValue? {

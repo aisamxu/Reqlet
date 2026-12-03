@@ -30,10 +30,26 @@ struct CodeTextView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        let scrollView = CodeScrollView()
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
-        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+
+        let textView = PairingTextView(frame: .zero)
+        textView.isAutoPairingEnabled = isEditable && language == .json
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = []
+        textView.textContainer?.containerSize = NSSize(
+            width: scrollView.contentSize.width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.textContainer?.widthTracksTextView = true
+        scrollView.documentView = textView
 
         textView.delegate = context.coordinator
         textView.isEditable = isEditable
@@ -64,6 +80,10 @@ struct CodeTextView: NSViewRepresentable {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
         textView.isEditable = isEditable
+        if let pairing = textView as? PairingTextView {
+            // 只有可编辑的 JSON 请求体才做括号/引号自动配对。
+            pairing.isAutoPairingEnabled = isEditable && language == .json
+        }
         if textView.string != text || context.coordinator.language != language {
             context.coordinator.apply(text, language: language, to: textView)
             context.coordinator.applySearch(searchRanges, current: currentSearchIndex, to: textView)
@@ -145,5 +165,113 @@ struct CodeTextView: NSViewRepresentable {
             case .comment: Theme.codeComment
             }
         }
+    }
+}
+
+/// 手写 NSScrollView 承载文本视图：保证文档视图至少铺满可视区，
+/// 文字变长时由 NSTextView 自行增高，而不是依赖 scrollableTextView 的默认尺寸。
+private final class CodeScrollView: NSScrollView {
+    override func layout() {
+        super.layout()
+        guard let textView = documentView as? NSTextView else { return }
+        let visible = contentSize
+        guard visible.width > 1, visible.height > 1 else { return }
+        var frame = textView.frame
+        var changed = false
+        if abs(frame.width - visible.width) > 0.5 {
+            frame.size.width = visible.width
+            changed = true
+        }
+        if frame.height < visible.height {
+            frame.size.height = visible.height
+            changed = true
+        }
+        if changed { textView.frame = frame }
+    }
+}
+
+/// JSON 编辑器用的文本视图：自动补全括号、方括号和引号。
+/// 只在 isAutoPairingEnabled 为真时介入，响应正文和普通文本完全走系统行为。
+final class PairingTextView: NSTextView {
+    var isAutoPairingEnabled = false
+
+    private static let pairs: [String: String] = ["{": "}", "[": "]", "\"": "\""]
+    private static let closers: Set<String> = ["}", "]", "\""]
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard isAutoPairingEnabled,
+              !hasMarkedText(),
+              let replacement = string as? String,
+              replacement.count == 1
+        else {
+            super.insertText(string, replacementRange: replacementRange)
+            return
+        }
+
+        let selection = selectedRange()
+        let range = replacementRange.location == NSNotFound ? selection : replacementRange
+        guard range == selection else {
+            super.insertText(string, replacementRange: replacementRange)
+            return
+        }
+
+        let text = self.string as NSString
+
+        // 选中内容后输入开符号：用配对符号包住选区，光标仍选中中间内容。
+        if selection.length > 0 {
+            if let close = Self.pairs[replacement] {
+                let selectedText = text.substring(with: selection)
+                super.insertText(replacement + selectedText + close, replacementRange: selection)
+                setSelectedRange(NSRange(location: selection.location + 1, length: selection.length))
+            } else {
+                super.insertText(string, replacementRange: selection)
+            }
+            return
+        }
+
+        // 右侧已经是同一个闭合符（例如输入 `}` 结束嵌套对象）时直接跳过。
+        if Self.closers.contains(replacement),
+           selection.location < text.length,
+           text.substring(with: NSRange(location: selection.location, length: 1)) == replacement {
+            setSelectedRange(NSRange(location: selection.location + 1, length: 0))
+            return
+        }
+
+        guard let close = Self.pairs[replacement] else {
+            super.insertText(string, replacementRange: range)
+            return
+        }
+
+        // 一次插入一对，再把光标放回中间。
+        super.insertText(replacement + close, replacementRange: range)
+        setSelectedRange(NSRange(location: selection.location + 1, length: 0))
+    }
+
+    /// 光标位于空的 `{}` / `[]` / `""` 中间时，退格一次删掉整对。
+    override func deleteBackward(_ sender: Any?) {
+        guard isAutoPairingEnabled, !hasMarkedText() else {
+            super.deleteBackward(sender)
+            return
+        }
+        let selection = selectedRange()
+        let text = string as NSString
+        guard selection.length == 0,
+              selection.location > 0,
+              selection.location < text.length
+        else {
+            super.deleteBackward(sender)
+            return
+        }
+
+        let before = text.substring(with: NSRange(location: selection.location - 1, length: 1))
+        let after = text.substring(with: NSRange(location: selection.location, length: 1))
+        guard let close = Self.pairs[before], close == after else {
+            super.deleteBackward(sender)
+            return
+        }
+
+        let range = NSRange(location: selection.location - 1, length: 2)
+        super.insertText("", replacementRange: range)
+        setSelectedRange(NSRange(location: selection.location - 1, length: 0))
     }
 }
