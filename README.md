@@ -77,7 +77,7 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 
 ## Download
 
-Get the latest **Reqlet-x.y.z.dmg** from [Releases](https://github.com/aisamxu/reqlet/releases/latest), open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon and Intel Macs with macOS 15 or later.
+Get the latest DMG for your Mac from [Releases](https://github.com/aisamxu/reqlet/releases/latest): **Reqlet-x.y.z-arm64.dmg** for Apple silicon or **Reqlet-x.y.z-x86_64.dmg** for Intel. Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon and Intel Macs with macOS 15 or later.
 
 ## Requirements
 
@@ -90,7 +90,8 @@ Get the latest **Reqlet-x.y.z.dmg** from [Releases](https://github.com/aisamxu/r
 git clone https://github.com/aisamxu/reqlet.git && cd reqlet
 
 swift test                      # run the test suite
-./scripts/build-app.sh          # builds build/Reqlet.app
+./scripts/build-app.sh          # builds build/Reqlet.app for this Mac
+ARCH=arm64 ./scripts/build-app.sh   # or build one architecture explicitly
 ./scripts/build-app.sh --install  # …and copies it to /Applications
 ```
 
@@ -141,13 +142,13 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 
 ## Releasing
 
-Push a version tag and GitHub Actions runs the tests, builds a universal Reqlet.app (Apple silicon and Intel), signs it with the Developer ID certificate, packages a DMG with `SHA256SUMS.txt`, and publishes a release:
+Push a version tag and GitHub Actions runs the tests, builds Reqlet.app for Apple silicon and Intel separately, signs each with the Developer ID certificate, packages one DMG per architecture (`…-arm64.dmg` and `…-x86_64.dmg`) with `SHA256SUMS.txt`, and publishes a release:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Release signing uses these repository secrets (Settings → Secrets and variables → Actions): `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD`. Without them the workflow falls back to ad-hoc signing. Running the **Release** workflow by hand from the Actions tab builds the DMG as a workflow artifact without publishing a release.
+Release signing uses these repository secrets (Settings → Secrets and variables → Actions): `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD`. Without them the workflow falls back to ad-hoc signing. Running the **Release** workflow by hand from the Actions tab builds the DMGs as a workflow artifact without publishing a release.
 
 The tag sets the version shown in About Reqlet, and the release notes list the commit titles since the previous tag (edit them on GitHub afterwards if needed).
 
@@ -164,7 +165,7 @@ Tests/
 Resources/       Info.plist and the icon master (AppIcon.png)
 scripts/         build-app.sh (bundle + install), make-dmg.sh, release-notes.sh,
                  make-icon.sh, prepare-icon.swift
-.github/         Release workflow (tests, universal build, ad-hoc signing, DMG)
+.github/         Release workflow (tests, per-architecture builds, signing, DMG)
 ```
 
 ## Known limitations

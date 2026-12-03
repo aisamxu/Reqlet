@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds a release Reqlet.app into ./build. Pass --install to copy it to /Applications.
-# Env: CODESIGN_IDENTITY, UNIVERSAL=1, REQLET_VERSION / REQLET_BUILD (see below).
+# Env: CODESIGN_IDENTITY, ARCH=arm64|x86_64 (single architecture), UNIVERSAL=1 (both),
+#      REQLET_VERSION / REQLET_BUILD (see below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,9 +23,16 @@ fi
 # Regenerate the icon when the master PNG is newer than the .icns.
 if [ ! -f Resources/AppIcon.icns ] || [ Resources/AppIcon.png -nt Resources/AppIcon.icns ]; then scripts/make-icon.sh; fi
 
-# UNIVERSAL=1 builds for both Apple silicon and Intel (used for releases).
+# 发布版按架构分别构建（每个 DMG 只含一种架构）；UNIVERSAL=1 仍可构建合并版。
 ARCH_FLAGS=()
-if [[ "${UNIVERSAL:-}" == "1" ]]; then ARCH_FLAGS=(--arch arm64 --arch x86_64); fi
+if [[ "${UNIVERSAL:-}" == "1" ]]; then
+  ARCH_FLAGS=(--arch arm64 --arch x86_64)
+elif [[ -n "${ARCH:-}" ]]; then
+  case "$ARCH" in
+    arm64|x86_64) ARCH_FLAGS=(--arch "$ARCH") ;;
+    *) echo "error: ARCH must be arm64 or x86_64" >&2; exit 1 ;;
+  esac
+fi
 swift build -c release --product Reqlet ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
 BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 
