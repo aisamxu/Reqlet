@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag like v0.1.0 to publish a DMG. Running it by hand
-# (Actions › Release › Run workflow) only builds the DMG as a workflow artifact,
+# Push a tag like v0.1.0 to publish one DMG per architecture. Running it by hand
+# (Actions › Release › Run workflow) only builds the DMGs as a workflow artifact,
 # without publishing anything.
 #
 # Builds are signed with the Developer ID certificate in repository secrets when
@@ -43,7 +43,9 @@ jobs:
             fi
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="0.1.0-dev.${GITHUB_RUN_NUMBER}"
+            # 手动构建用最近一个 tag 作为版本前缀，避免文件名停留在旧版本。
+            BASE="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//' || true)"
+            VERSION="${BASE:-0.0.0}-dev.${GITHUB_RUN_NUMBER}"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -85,32 +87,28 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
           echo "Signing as: $IDENTITY"
 
-      - name: Build Reqlet.app (universal)
+      - name: Build and package (arm64, x86_64)
         env:
-          UNIVERSAL: "1"
           REQLET_VERSION: ${{ steps.version.outputs.version }}
           REQLET_BUILD: ${{ github.run_number }}
           CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
-          ./scripts/build-app.sh
-          ARCHS="$(lipo -archs build/Reqlet.app/Contents/MacOS/Reqlet)"
-          echo "Architectures: $ARCHS"
-          [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || { echo "::error::Build is not universal"; exit 1; }
-          codesign --verify --deep --strict --verbose=2 build/Reqlet.app
-          if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
-            codesign -dv --verbose=2 build/Reqlet.app 2>&1 | grep -F 'Authority=Developer ID Application'
-          fi
-
-      - name: Package
-        id: package
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
-        run: |
-          NAME="Reqlet-$VERSION"
-          ./scripts/make-dmg.sh "$NAME.dmg"
-          shasum -a 256 "$NAME.dmg" > SHA256SUMS.txt
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          NAME="Reqlet-$REQLET_VERSION"
+          for ARCH in arm64 x86_64; do
+            echo "::group::Build $ARCH"
+            ARCH="$ARCH" ./scripts/build-app.sh
+            ARCHS="$(lipo -archs build/Reqlet.app/Contents/MacOS/Reqlet)"
+            echo "Architectures: $ARCHS"
+            [[ "$ARCHS" == "$ARCH" ]] || { echo "::error::Expected a single $ARCH binary"; exit 1; }
+            codesign --verify --deep --strict --verbose=2 build/Reqlet.app
+            if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
+              codesign -dv --verbose=2 build/Reqlet.app 2>&1 | grep -F 'Authority=Developer ID Application'
+            fi
+            ./scripts/make-dmg.sh "$NAME-$ARCH.dmg"
+            echo "::endgroup::"
+          done
+          shasum -a 256 "$NAME"-*.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Release notes
         env:
@@ -121,19 +119,19 @@ jobs:
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ steps.package.outputs.name }}
+          name: Reqlet-${{ steps.version.outputs.version }}
           path: |
-            ${{ steps.package.outputs.name }}.dmg
+            Reqlet-*.dmg
             SHA256SUMS.txt
 
       - name: Publish release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-          NAME: ${{ steps.package.outputs.name }}
+          NAME: Reqlet-${{ steps.version.outputs.version }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            "$NAME.dmg" SHA256SUMS.txt \
+            "$NAME"-*.dmg SHA256SUMS.txt \
             --title "Reqlet $VERSION" \
             --notes-file release-notes.md
