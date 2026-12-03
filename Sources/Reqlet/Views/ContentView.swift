@@ -23,6 +23,9 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             Sidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
+                // 侧边栏显示时隐藏系统自带的开关：用户可以直接拖分隔条收起，
+                // 收起后由工具栏里的自定义 Show Sidebar 按钮恢复。
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 TabBar(store: store)
@@ -80,7 +83,6 @@ struct ContentView: View {
                 Text("This request has changes that haven't been saved to a collection.")
             }
         }
-        .toolbar(removing: .sidebarToggle)
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(text: toast.text)
@@ -228,48 +230,52 @@ struct TabBar: View {
     let store: AppStore
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(store.tabs) { tab in
-                        TabChip(
-                            tab: tab,
-                            collection: store.collection(for: tab),
-                            isSelected: tab.id == store.selectedTabID,
-                            onSelect: {
-                                store.selectedTabID = tab.id
-                                store.scheduleTabsSave()
-                            },
-                            onClose: { store.requestCloseTab(tab.id) },
-                            onHoverChange: { hovering in
-                                if hovering {
-                                    hoverTracker.tabID = tab.id
-                                } else if hoverTracker.tabID == tab.id {
-                                    hoverTracker.tabID = nil
+        // 标签栏滚动区放进独立 hosting view：顶层 SwiftUI ScrollView 会自动
+        // 向上扩展进窗口标题栏，而 documentView 不随之变高，导致命中区域越界。
+        TabScrollHost {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(store.tabs) { tab in
+                            TabChip(
+                                tab: tab,
+                                collection: store.collection(for: tab),
+                                isSelected: tab.id == store.selectedTabID,
+                                onSelect: {
+                                    store.selectedTabID = tab.id
+                                    store.scheduleTabsSave()
+                                },
+                                onClose: { store.requestCloseTab(tab.id) },
+                                onHoverChange: { hovering in
+                                    if hovering {
+                                        hoverTracker.tabID = tab.id
+                                    } else if hoverTracker.tabID == tab.id {
+                                        hoverTracker.tabID = nil
+                                    }
                                 }
-                            }
-                        )
-                        .id(tab.id)
-                    }
+                            )
+                            .id(tab.id)
+                        }
 
-                    // `+` 紧跟最后一个标签，随横向滚动一起移动。
-                    // 直接用手势而不是 Button，避开横向 ScrollView 对按钮命中区的裁剪。
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                        .onTapGesture { store.newTab() }
-                        .padding(.leading, 2)
-                        .tooltip("New Tab (⌘T)")
-                        .accessibilityLabel("New Tab")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction(.default) { store.newTab() }
+                        // `+` 紧跟最后一个标签，随横向滚动一起移动。
+                        // 直接用手势而不是 Button，避开横向 ScrollView 对按钮命中区的裁剪。
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .medium))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                            .onTapGesture { store.newTab() }
+                            .padding(.leading, 2)
+                            .tooltip("New Tab (⌘T)")
+                            .accessibilityLabel("New Tab")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction(.default) { store.newTab() }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-            }
-            .onChange(of: store.selectedTabID) { _, id in
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                .onChange(of: store.selectedTabID) { _, id in
+                    withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                }
             }
         }
         .background(Theme.chrome)
@@ -289,6 +295,33 @@ struct TabBar: View {
     }
 
     @State private var hoverTracker = HoverTracker()
+}
+
+/// 用固定高度的 NSHostingView 承载标签栏内容。
+/// 顶层 SwiftUI ScrollView 在窗口标题栏边缘会被向上扩展 38pt，但文档视图
+/// 高度不会同步增加，命中区域落到文档边界外，鼠标点击和悬停全部失效。
+/// 放进安全区内的 hosting view 后，内部 ScrollView 不再触发该行为。
+private struct TabScrollHost<Content: View>: NSViewRepresentable {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    func makeNSView(context: Context) -> NSHostingView<Content> {
+        let host = NSHostingView(rootView: content)
+        host.frame = NSRect(x: 0, y: 0, width: 320, height: 37)
+        return host
+    }
+
+    func updateNSView(_ host: NSHostingView<Content>, context: Context) {
+        host.rootView = content
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSHostingView<Content>, context: Context) -> CGSize? {
+        // 宽度跟随父容器，高度固定为标签栏自然高度（6 + 25 + 6）。
+        CGSize(width: proposal.width ?? 320, height: 37)
+    }
 }
 
 private struct TabChip: View {
