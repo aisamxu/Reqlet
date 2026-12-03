@@ -24,6 +24,6 @@ echo "## Install"
 echo
 echo "Download the DMG from this release, open it, and drag **Reqlet** to Applications."
 echo
-echo "Builds are ad-hoc signed (not notarized), so the first launch needs a right-click → **Open**,"
+echo "Builds are signed but not notarized, so the first launch needs a right-click → **Open**,"
 echo "or run \`sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app\`."
 echo "\`SHA256SUMS.txt\` is attached for verification."
