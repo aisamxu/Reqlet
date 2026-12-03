@@ -102,8 +102,20 @@ public enum BrunoImporter {
             options: [.skipsHiddenFiles]
         )) ?? []
 
-        for entry in entries.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
-            let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        // 先访问子目录再访问文件，且同类型按名称排序：
+        // 既符合 Bruno 侧边栏“文件夹在前”的习惯，也避免文件系统返回顺序不同导致导入结果不稳定。
+        let sortedEntries = entries
+            .map { entry in
+                (url: entry, isDirectory: (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
+            }
+            .sorted { lhs, rhs in
+                if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+                return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+            }
+
+        for item in sortedEntries {
+            let entry = item.url
+            let isDirectory = item.isDirectory
             let filename = entry.lastPathComponent
             if isDirectory {
                 // environments 是环境变量目录，不是请求文件夹。
