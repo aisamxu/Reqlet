@@ -109,7 +109,7 @@ struct ReqletCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(store.selectedRequestTab == nil)
             Divider()
-            // ⌘1…⌘9 按标签栏顺序切换，包含 Environments 标签页。
+            // ⌘1…⌘9 按标签栏顺序切换。
             ForEach(Array(store.tabs.prefix(9).enumerated()), id: \.element.id) { index, tab in
                 Button("\(index + 1)  \(tab.title)") { store.selectTab(at: index) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
@@ -136,7 +136,7 @@ struct ReqletCommands: Commands {
                 .disabled(store.environments.activeID == environment.id)
             }
             Divider()
-            Button("Manage Environments…") { store.openEnvironmentsTab() }
+            Button("Manage Environments…") { store.openEnvironmentManager() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
         }
         CommandMenu("Request") {

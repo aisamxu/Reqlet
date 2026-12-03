@@ -1,7 +1,71 @@
+import AppKit
 import ReqletCore
 import SwiftUI
 
-/// “Environments” 标签页：左侧环境列表，右侧变量编辑器。
+/// 环境管理弹窗：复用左右分栏编辑器，但作为可缩放的独立 sheet 呈现。
+struct EnvironmentManagerSheet: View {
+    @Bindable var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Environments")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Rectangle()
+                .fill(Theme.separator)
+                .frame(height: 1)
+
+            EnvironmentManagerView(store: store)
+        }
+        .frame(minWidth: 900, idealWidth: 1040, minHeight: 600, idealHeight: 700)
+        // 零尺寸的辅助视图，只用来拿到 sheet 的 NSWindow 并打开可缩放。
+        .background(
+            SheetWindowConfigurator(minSize: NSSize(width: 900, height: 600))
+                .frame(width: 0, height: 0)
+        )
+    }
+}
+
+/// SwiftUI 的 sheet 默认不可调整大小；拿到宿主窗口后补上 resizable 和最小尺寸。
+private struct SheetWindowConfigurator: NSViewRepresentable {
+    let minSize: NSSize
+
+    func makeNSView(context: Context) -> WindowConfiguringView {
+        let view = WindowConfiguringView()
+        view.minSize = minSize
+        return view
+    }
+
+    func updateNSView(_ view: WindowConfiguringView, context: Context) {
+        view.minSize = minSize
+        view.configureWindow()
+    }
+}
+
+private final class WindowConfiguringView: NSView {
+    var minSize: NSSize = .zero
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        configureWindow()
+    }
+
+    func configureWindow() {
+        guard let window else { return }
+        window.styleMask.insert(.resizable)
+        window.contentMinSize = minSize
+    }
+}
+
+/// “Environments” 编辑区：左侧环境列表，右侧变量编辑器。
 /// Variables are expanded only when sending or copying as cURL, so tabs and history keep `{{name}}`.
 struct EnvironmentManagerView: View {
     @Bindable var store: AppStore

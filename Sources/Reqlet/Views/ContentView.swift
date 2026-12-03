@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var store: AppStore
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     /// "Github · Reqlet" for a saved request, else host and path of the open request.
     /// Never the query string: it often carries tokens, and window titles show up in
@@ -19,7 +20,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             Sidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
@@ -29,21 +30,31 @@ struct ContentView: View {
                     .fill(Theme.separator)
                     .frame(height: 1)
                 if let tab = store.selectedTab {
-                    Group {
-                        switch tab.kind {
-                        case .request:
-                            RequestWorkspace(tab: tab, store: store)
-                        case .environments:
-                            EnvironmentManagerView(store: store)
-                        }
-                    }
-                    .id(tab.id)
+                    RequestWorkspace(tab: tab, store: store)
+                        .id(tab.id)
                 }
             }
             .background(Theme.content)
             .toolbar {
+                // 侧边栏显示时用户可以直接拖分隔条收起，所以隐藏系统开关；
+                // 收起后再提供一个恢复按钮。
+                if columnVisibility == .detailOnly {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            withAnimation { columnVisibility = .all }
+                        } label: {
+                            Image(systemName: "sidebar.left")
+                        }
+                        .help("Show Sidebar")
+                        .accessibilityLabel("Show Sidebar")
+                    }
+                }
                 ToolbarItem(placement: .navigation) {
                     BrandTitle(subtitle: windowSubtitle)
+                }
+                // 把环境菜单和布局切换推到工具栏最右侧。
+                ToolbarItem(placement: .automatic) {
+                    Spacer()
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     EnvironmentMenu(store: store)
@@ -69,6 +80,7 @@ struct ContentView: View {
                 Text("This request has changes that haven't been saved to a collection.")
             }
         }
+        .toolbar(removing: .sidebarToggle)
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(text: toast.text)
@@ -90,6 +102,9 @@ struct ContentView: View {
             if let tab = store.tabs.first(where: { $0.id == target.tabID }) {
                 SaveRequestSheet(store: store, tab: tab)
             }
+        }
+        .sheet(isPresented: $store.isManagingEnvironments) {
+            EnvironmentManagerSheet(store: store)
         }
         .confirmationDialog("Clear all history?", isPresented: $store.isConfirmingClearHistory) {
             Button("Clear History", role: .destructive) { store.clearHistory() }
@@ -174,7 +189,7 @@ struct EnvironmentMenu: View {
                 }
             }
             Divider()
-            Button("Configure Environments…") { store.openEnvironmentsTab() }
+            Button("Configure Environments…") { store.openEnvironmentManager() }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "globe")
@@ -238,18 +253,17 @@ struct TabBar: View {
                     }
 
                     // `+` 紧跟最后一个标签，随横向滚动一起移动。
-                    Button {
-                        store.newTab()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .padding(.leading, 2)
-                    .tooltip("New Tab (⌘T)")
-                    .accessibilityLabel("New Tab")
+                    // 直接用手势而不是 Button，避开横向 ScrollView 对按钮命中区的裁剪。
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .medium))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.newTab() }
+                        .padding(.leading, 2)
+                        .tooltip("New Tab (⌘T)")
+                        .accessibilityLabel("New Tab")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction(.default) { store.newTab() }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
@@ -288,9 +302,6 @@ private struct TabChip: View {
     @State private var isHovering = false
 
     private var tabHelp: String {
-        if tab.kind == .environments {
-            return "Environments and secrets\nMiddle-click to close"
-        }
         var lines: [String] = []
         if !tab.spec.url.isEmpty { lines.append(tab.spec.url) }
         if let collection { lines.append("Saved in “\(collection.name)”") }
@@ -302,39 +313,30 @@ private struct TabChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            // 选中和关闭拆成两个兄弟按钮，避免父级点击手势吞掉关闭按钮的事件。
-            Button(action: onSelect) {
-                HStack(spacing: 6) {
-                    if tab.kind == .environments {
-                        Image(systemName: "globe")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    } else if let collection {
-                        // Saved in a collection: a dot in its color (gray when it has none).
-                        Circle()
-                            .fill(collection.color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.tertiary))
-                            .frame(width: 7, height: 7)
-                            .accessibilityHidden(true)
-                    }
-                    if tab.kind == .request {
-                        MethodLabel(method: tab.spec.method)
-                    }
-                    Text(tab.title)
-                        .font(.system(size: 12, weight: isSelected ? .medium : .regular))
-                        .foregroundStyle(isSelected ? .primary : .secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if tab.isLoading {
-                        ProgressView().controlSize(.mini)
-                    }
+            // 整块胶囊都是选中区域，不再只有文字子区域可点。
+            HStack(spacing: 6) {
+                if let collection {
+                    // Saved in a collection: a dot in its color (gray when it has none).
+                    Circle()
+                        .fill(collection.color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.tertiary))
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
                 }
-                .padding(.leading, 10)
-                .padding(.vertical, 5)
-                .contentShape(Rectangle())
+                MethodLabel(method: tab.spec.method)
+                Text(tab.title)
+                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if tab.isLoading {
+                    ProgressView().controlSize(.mini)
+                }
             }
-            .buttonStyle(.plain)
+            .padding(.leading, 10)
+            .padding(.vertical, 5)
+            .allowsHitTesting(false)
 
+            // 关闭按钮保持独立命中区，点它不会触发选中。
             Button(action: onClose) {
                 Group {
                     // Like an editor: unsaved changes show as a dot that turns into the close button on hover.
@@ -361,6 +363,7 @@ private struct TabChip: View {
                 .fill(Color.primary.opacity(isSelected ? 0.09 : (isHovering ? 0.05 : 0)))
         )
         .contentShape(Capsule(style: .continuous))
+        .onTapGesture(perform: onSelect)
         .onHover { hovering in
             isHovering = hovering
             onHoverChange(hovering)
