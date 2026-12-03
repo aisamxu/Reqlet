@@ -1,0 +1,32 @@
+name: CI
+
+# 每个分支与 PR 都编译并跑测试。仓库声明 swift-tools-version 6.2，
+# 本地只装了 Swift 6.1 时无法构建，因此以这个工作流的结果为准。
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
