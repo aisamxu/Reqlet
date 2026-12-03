@@ -4,7 +4,8 @@ import Foundation
 /// 只导入请求内容与环境变量；脚本、测试、断言和文档会跳过并写入 notes。
 public enum BrunoImporter {
     public struct ImportResult: Sendable {
-        public var collection: RequestCollection
+        /// Bruno 工作区可能按一级文件夹拆成多个集合，也可能只有一个。
+        public var collections: [RequestCollection]
         public var environments: [RequestEnvironment]
         /// 没有完整导入的内容，汇总给用户看。
         public var notes: [String]
@@ -33,19 +34,89 @@ public enum BrunoImporter {
 
     // MARK: - Collection
 
-    public static func importCollection(at url: URL) throws -> ImportResult {
+    /// 导入一个目录。
+    /// - 含 `bruno.json` 时按 Bruno 工作区处理：一级子文件夹各自成为一个集合，
+    ///   根目录直属的 `.bru` 放进以工作区名命名的集合。
+    /// - 不含 `bruno.json` 时兜底为单个集合，名称取目录名。
+    public static func importDirectory(at url: URL) throws -> ImportResult {
         let directory = url.standardizedFileURL
         let brunoFile = directory.appendingPathComponent("bruno.json")
-        guard let data = try? Data(contentsOf: brunoFile),
-              let object = try? JSONSerialization.jsonObject(with: data),
-              let root = object as? [String: Any]
-        else { throw ImportError.notABrunoCollection(directory.lastPathComponent) }
+        if let data = try? Data(contentsOf: brunoFile),
+           let object = try? JSONSerialization.jsonObject(with: data),
+           let root = object as? [String: Any] {
+            return try importWorkspace(at: directory, manifest: root)
+        }
+        return try importSingleCollection(at: directory)
+    }
 
+    /// 含 bruno.json 的工作区：按一级目录拆分集合。
+    private static func importWorkspace(at directory: URL, manifest root: [String: Any]) throws -> ImportResult {
         var notes = Set<String>()
-        // bruno.json 的 name 是集合名；缺失时退回目录名。
+        // bruno.json 的 name 是工作区名；缺失时退回目录名。
         let rawName = (root["name"] as? String)?.trimmed ?? ""
-        let name = rawName.isEmpty ? directory.lastPathComponent : rawName
+        let workspaceName = rawName.isEmpty ? directory.lastPathComponent : rawName
 
+        // 根 collection.bru 的认证和请求头由所有子集合继承。
+        let base = parseConfiguration(at: directory.appendingPathComponent("collection.bru"), notes: &notes)
+
+        var collections: [RequestCollection] = []
+        var rootRequests: [SavedRequest] = []
+
+        for item in sortedEntries(in: directory) {
+            let entry = item.url
+            let filename = entry.lastPathComponent
+            if item.isDirectory {
+                // environments 是环境变量目录，不是请求文件夹。
+                if filename == "environments" { continue }
+                let config = parseConfiguration(at: entry.appendingPathComponent("folder.bru"), notes: &notes)
+                let name = folderDisplayName(at: entry) ?? filename
+                var requests: [SavedRequest] = []
+                collectRequests(
+                    in: entry,
+                    path: [],
+                    auth: config.auth ?? base.auth,
+                    headers: merge(base.headers, with: config.headers),
+                    into: &requests,
+                    notes: &notes
+                )
+                // 空文件夹不生成集合，避免导入后出现一堆空壳。
+                if !requests.isEmpty {
+                    collections.append(RequestCollection(name: name, requests: requests))
+                }
+            } else if entry.pathExtension.lowercased() == "bru",
+                      filename != "collection.bru",
+                      filename != "folder.bru" {
+                // 根目录直属请求没有文件夹前缀，统一放进工作区集合。
+                guard let text = try? String(contentsOf: entry, encoding: .utf8) else {
+                    notes.insert("Couldn't read \(filename).")
+                    continue
+                }
+                if let request = parseRequest(
+                    text,
+                    fallbackName: entry.deletingPathExtension().lastPathComponent,
+                    path: [],
+                    inheritedAuth: base.auth,
+                    inheritedHeaders: base.headers,
+                    notes: &notes
+                ) {
+                    rootRequests.append(request)
+                }
+            }
+        }
+
+        if !rootRequests.isEmpty {
+            collections.append(RequestCollection(name: workspaceName, requests: rootRequests))
+        }
+        guard !collections.isEmpty else { throw ImportError.empty }
+
+        // 环境变量属于整个工作区，只导入一次。
+        let environments = importEnvironments(in: directory, notes: &notes)
+        return ImportResult(collections: collections, environments: environments, notes: notes.sorted())
+    }
+
+    /// 不含 bruno.json 的普通目录：保持“一个目录一个集合”的旧行为，名称取目录名。
+    private static func importSingleCollection(at directory: URL) throws -> ImportResult {
+        var notes = Set<String>()
         let inherited = parseConfiguration(at: directory.appendingPathComponent("collection.bru"), notes: &notes)
         var requests: [SavedRequest] = []
         collectRequests(
@@ -60,7 +131,7 @@ public enum BrunoImporter {
 
         let environments = importEnvironments(in: directory, notes: &notes)
         return ImportResult(
-            collection: RequestCollection(name: name, requests: requests),
+            collections: [RequestCollection(name: directory.lastPathComponent, requests: requests)],
             environments: environments,
             notes: notes.sorted()
         )
@@ -80,10 +151,28 @@ public enum BrunoImporter {
             throw ImportError.empty
         }
         return ImportResult(
-            collection: RequestCollection(name: name, requests: [request]),
+            collections: [RequestCollection(name: name, requests: [request])],
             environments: [],
             notes: notes.sorted()
         )
+    }
+
+    /// 目录内容：先子目录后文件，同一类型按名称排序。
+    /// 既符合 Bruno 侧边栏“文件夹在前”的习惯，也避免文件系统返回顺序不同导致导入结果不稳定。
+    private static func sortedEntries(in directory: URL) -> [(url: URL, isDirectory: Bool)] {
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return entries
+            .map { entry in
+                (url: entry, isDirectory: (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
+            }
+            .sorted { lhs, rhs in
+                if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+                return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+            }
     }
 
     /// 递归目录；文件夹名取 folder.bru 的 meta.name，否则用目录名。
@@ -95,25 +184,7 @@ public enum BrunoImporter {
         into requests: inout [SavedRequest],
         notes: inout Set<String>
     ) {
-        let fileManager = FileManager.default
-        let entries = (try? fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
-
-        // 先访问子目录再访问文件，且同类型按名称排序：
-        // 既符合 Bruno 侧边栏“文件夹在前”的习惯，也避免文件系统返回顺序不同导致导入结果不稳定。
-        let sortedEntries = entries
-            .map { entry in
-                (url: entry, isDirectory: (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
-            }
-            .sorted { lhs, rhs in
-                if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
-                return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
-            }
-
-        for item in sortedEntries {
+        for item in sortedEntries(in: directory) {
             let entry = item.url
             let isDirectory = item.isDirectory
             let filename = entry.lastPathComponent

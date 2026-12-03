@@ -71,9 +71,9 @@ extension AppStore {
             do {
                 let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 if isDirectory {
-                    // Bruno 集合是一个含 bruno.json 的目录。
-                    let result = try BrunoImporter.importCollection(at: url)
-                    imported.append(result.collection)
+                    // 含 bruno.json 的工作区会按一级文件夹拆成多个集合。
+                    let result = try BrunoImporter.importDirectory(at: url)
+                    imported += result.collections
                     notes += result.notes
                     for environment in result.environments {
                         var candidate = environment
@@ -85,7 +85,7 @@ extension AppStore {
                     }
                 } else if url.pathExtension.lowercased() == "bru" {
                     let result = try BrunoImporter.importRequest(at: url)
-                    imported.append(result.collection)
+                    imported += result.collections
                     notes += result.notes
                 } else {
                     let result = try CollectionTransfer.importFile(try Data(contentsOf: url))

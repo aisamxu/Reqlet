@@ -36,12 +36,6 @@ import Testing
 
         try write("""
         meta {
-          name: Team
-        }
-        """, to: directory, path: "Users/folder.bru")
-
-        try write("""
-        meta {
           name: Get user
           type: http
           seq: 1
@@ -66,7 +60,7 @@ import Testing
           Accept: application/json
           ~X-Debug: 1
         }
-        """, to: directory, path: "Users/Get user.bru")
+        """, to: directory, path: "Get user.bru")
 
         try write("""
         meta {
@@ -98,11 +92,12 @@ import Testing
         ]
         """, to: directory, path: "environments/Dev.bru")
 
-        let result = try BrunoImporter.importCollection(at: directory)
-        #expect(result.collection.name == "Shop API")
-        #expect(result.collection.requests.map(\.name) == ["Team / Get user", "Upload"])
+        let result = try BrunoImporter.importDirectory(at: directory)
+        #expect(result.collections.count == 1)
+        #expect(result.collections[0].name == "Shop API")
+        #expect(result.collections[0].requests.map(\.name) == ["Get user", "Upload"])
 
-        let get = try #require(result.collection.requests.first).spec
+        let get = try #require(result.collections[0].requests.first).spec
         #expect(get.method == .get)
         #expect(get.url == "{{baseUrl}}/users/42?expand=orders")
         #expect(get.params.map(\.key) == ["expand", "fields"])
@@ -113,7 +108,7 @@ import Testing
         #expect(get.headers[2].isEnabled == false)
         #expect(get.headers[3].value == "Bearer {{token}}")
 
-        let upload = result.collection.requests[1].spec
+        let upload = result.collections[0].requests[1].spec
         #expect(upload.method == .post)
         #expect(upload.bodyKind == .multipart)
         #expect(upload.multipartFields.map(\.name) == ["name", "avatar"])
@@ -157,8 +152,9 @@ import Testing
         }
         """, to: directory, path: "Create user.bru")
 
-        let result = try BrunoImporter.importCollection(at: directory)
-        let spec = try #require(result.collection.requests.first).spec
+        let result = try BrunoImporter.importDirectory(at: directory)
+        let collection = try #require(result.collections.first)
+        let spec = try #require(collection.requests.first).spec
         #expect(spec.bodyKind == .json)
         #expect(spec.bodyText.hasPrefix("{"))
         #expect(spec.bodyText.contains(#""user": {"name": "Ada"}"#))
@@ -193,8 +189,9 @@ import Testing
         }
         """, to: directory, path: "Login.bru")
 
-        let result = try BrunoImporter.importCollection(at: directory)
-        let spec = try #require(result.collection.requests.first).spec
+        let result = try BrunoImporter.importDirectory(at: directory)
+        let collection = try #require(result.collections.first)
+        let spec = try #require(collection.requests.first).spec
         #expect(spec.bodyKind == .form)
         #expect(spec.formFields.map(\.key) == ["user", "remember"])
         #expect(spec.formFields.last?.isEnabled == false)
@@ -226,22 +223,23 @@ import Testing
         }
         """, to: directory, path: "Ping.bru")
 
-        let result = try BrunoImporter.importCollection(at: directory)
-        #expect(result.collection.requests.count == 1)
+        let result = try BrunoImporter.importDirectory(at: directory)
+        #expect(result.collections[0].requests.count == 1)
         #expect(result.notes.contains { $0.contains("scripts, tests") })
     }
 
-    @Test func errorsForMissingManifestAndEmptyCollection() throws {
+    @Test func errorsForEmptyDirectories() throws {
         let directory = try makeCollectionDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        #expect(throws: BrunoImporter.ImportError.self) {
-            try BrunoImporter.importCollection(at: directory)
+        // 没有 bruno.json 的空目录同样按普通目录导入，但没有请求时仍然是 empty。
+        #expect(throws: BrunoImporter.ImportError.empty) {
+            try BrunoImporter.importDirectory(at: directory)
         }
 
         try write(#"{"name":"Empty","version":"1"}"#, to: directory, path: "bruno.json")
         #expect(throws: BrunoImporter.ImportError.empty) {
-            try BrunoImporter.importCollection(at: directory)
+            try BrunoImporter.importDirectory(at: directory)
         }
     }
 
@@ -262,10 +260,155 @@ import Testing
         """, to: directory, path: "Health.bru")
 
         let result = try BrunoImporter.importRequest(at: directory.appendingPathComponent("Health.bru"))
-        #expect(result.collection.name == "Health")
-        #expect(result.collection.requests.count == 1)
-        #expect(result.collection.requests[0].spec.method == .get)
-        #expect(result.collection.requests[0].spec.url == "https://example.com/health")
+        #expect(result.collections.count == 1)
+        #expect(result.collections[0].name == "Health")
+        #expect(result.collections[0].requests.count == 1)
+        #expect(result.collections[0].requests[0].spec.method == .get)
+        #expect(result.collections[0].requests[0].spec.url == "https://example.com/health")
         #expect(result.environments.isEmpty)
+    }
+
+    @Test func splitsWorkspaceFoldersIntoCollections() throws {
+        let directory = try makeCollectionDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try write(#"{"name":"Shop API","version":"1"}"#, to: directory, path: "bruno.json")
+        try write("""
+        headers {
+          X-Root: inherited
+        }
+        """, to: directory, path: "collection.bru")
+
+        try write("""
+        meta {
+          name: Team
+        }
+        """, to: directory, path: "Users/folder.bru")
+        try write("""
+        meta {
+          name: Get user
+        }
+
+        get {
+          url: https://shop.test/users
+          body: none
+          auth: inherit
+        }
+        """, to: directory, path: "Users/Get user.bru")
+
+        try write("""
+        meta {
+          name: List
+        }
+
+        get {
+          url: https://shop.test/list
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "Admin/List.bru")
+        try write("""
+        meta {
+          name: Deep
+        }
+
+        get {
+          url: https://shop.test/deep
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "Admin/Nested/Deep.bru")
+
+        try write("""
+        meta {
+          name: Health
+        }
+
+        get {
+          url: https://shop.test/health
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "Health.bru")
+
+        try write("""
+        vars {
+          baseUrl: https://shop.test
+        }
+        """, to: directory, path: "environments/Dev.bru")
+
+        let result = try BrunoImporter.importDirectory(at: directory)
+        // 一级目录按名称排序，根目录直属请求的集合排在最后。
+        #expect(result.collections.map(\.name) == ["Admin", "Team", "Shop API"])
+
+        let admin = try #require(result.collections.first { $0.name == "Admin" })
+        // 子文件夹中的嵌套路径仍保留在请求名里，且目录优先于文件。
+        #expect(admin.requests.map(\.name) == ["Nested / Deep", "List"])
+
+        let team = try #require(result.collections.first { $0.name == "Team" })
+        #expect(team.requests.map(\.name) == ["Get user"])
+        #expect(team.requests[0].spec.headers.map(\.key) == ["X-Root"])
+
+        let root = try #require(result.collections.first { $0.name == "Shop API" })
+        #expect(root.requests.map(\.name) == ["Health"])
+        #expect(root.requests[0].spec.headers.map(\.key) == ["X-Root"])
+
+        // 环境属于工作区，只导入一次。
+        #expect(result.environments.map(\.name) == ["Dev"])
+    }
+
+    @Test func noRootCollectionWithoutRootLevelRequests() throws {
+        let directory = try makeCollectionDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try write(#"{"name":"Shop API","version":"1"}"#, to: directory, path: "bruno.json")
+        try write("""
+        meta {
+          name: Ping
+        }
+
+        get {
+          url: https://shop.test/ping
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "Users/Ping.bru")
+
+        let result = try BrunoImporter.importDirectory(at: directory)
+        #expect(result.collections.map(\.name) == ["Users"])
+        #expect(result.collections[0].requests.map(\.name) == ["Ping"])
+    }
+
+    @Test func importsDirectoryWithoutManifestAsSingleCollection() throws {
+        let directory = try makeCollectionDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try write("""
+        meta {
+          name: One
+        }
+
+        get {
+          url: https://example.com/one
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "One.bru")
+        try write("""
+        meta {
+          name: Two
+        }
+
+        get {
+          url: https://example.com/two
+          body: none
+          auth: none
+        }
+        """, to: directory, path: "Sub/Two.bru")
+
+        let result = try BrunoImporter.importDirectory(at: directory)
+        #expect(result.collections.count == 1)
+        #expect(result.collections[0].name == directory.lastPathComponent)
+        #expect(result.collections[0].requests.map(\.name) == ["Sub / Two", "One"])
     }
 }
