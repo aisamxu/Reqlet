@@ -1,0 +1,305 @@
+import ReqletCore
+import SwiftUI
+
+/// Sheet for creating environments and editing their variables.
+/// Variables are expanded only when sending or copying as cURL, so tabs and history keep `{{name}}`.
+struct EnvironmentManagerView: View {
+    @Bindable var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: UUID?
+    @State private var isConfirmingDelete = false
+
+    private var selectedEnvironmentID: UUID? {
+        guard let selection, store.environments.environments.contains(where: { $0.id == selection }) else { return nil }
+        return selection
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Environments")
+                    .font(.headline)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(14)
+
+            Divider()
+
+            HStack(spacing: 0) {
+                environmentList
+                    .frame(width: 200)
+
+                Divider()
+
+                if let id = selectedEnvironmentID {
+                    variableEditor(environment: environmentBinding(id))
+                } else {
+                    ContentUnavailableView(
+                        "No Environment",
+                        systemImage: "globe",
+                        description: Text("Add an environment to define variables.")
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(minWidth: 640, idealWidth: 680, minHeight: 460, idealHeight: 520)
+        .onAppear {
+            selection = store.environments.activeID ?? store.environments.environments.first?.id
+        }
+        .onChange(of: store.environments) {
+            // 变量表格直接绑定修改 struct 时也持久化；store 自己的增删方法已单独防抖。
+            store.scheduleEnvironmentsSave()
+        }
+        .confirmationDialog("Delete this environment?", isPresented: $isConfirmingDelete) {
+            Button("Delete", role: .destructive) {
+                guard let selection else { return }
+                store.deleteEnvironment(selection)
+                self.selection = store.environments.environments.first?.id
+            }
+        } message: {
+            Text("Its variables will be removed. This can't be undone.")
+        }
+    }
+
+    private var environmentList: some View {
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                ForEach(store.environments.environments) { environment in
+                    HStack(spacing: 6) {
+                        Text(environment.name.isEmpty ? "Untitled" : environment.name)
+                            .lineLimit(1)
+                        Spacer(minLength: 2)
+                        if environment.id == store.environments.activeID {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.tint)
+                                .help("Active environment")
+                        }
+                    }
+                    .tag(environment.id)
+                    .contextMenu {
+                        Button("Make Active") { store.selectEnvironment(environment.id) }
+                        Divider()
+                        Button("Delete…", role: .destructive) {
+                            selection = environment.id
+                            isConfirmingDelete = true
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+
+            Divider()
+
+            HStack(spacing: 4) {
+                Button {
+                    selection = store.addEnvironment()
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.borderless)
+                .tooltip("New environment")
+
+                Button {
+                    isConfirmingDelete = true
+                } label: {
+                    Image(systemName: "minus")
+                }
+                .buttonStyle(.borderless)
+                .disabled(selection == nil)
+                .tooltip("Delete environment")
+
+                Spacer()
+            }
+            .padding(6)
+        }
+    }
+
+    private func environmentBinding(_ id: UUID) -> Binding<RequestEnvironment> {
+        Binding(
+            get: {
+                store.environments.environments.first { $0.id == id } ?? RequestEnvironment(id: id)
+            },
+            set: { newValue in
+                guard let index = store.environments.environments.firstIndex(where: { $0.id == id }) else { return }
+                store.environments.environments[index] = newValue
+            }
+        )
+    }
+
+    private func variableEditor(environment: Binding<RequestEnvironment>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                TextField("Environment name", text: environment.name)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13, weight: .semibold))
+
+                if store.environments.activeID == environment.wrappedValue.id {
+                    Label("Active", systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .labelStyle(.titleAndIcon)
+                } else {
+                    Button("Make Active") {
+                        store.selectEnvironment(environment.wrappedValue.id)
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            EnvironmentVariableEditor(environment: environment)
+
+            Text("Use variables as {{name}} in the URL, params, headers, body and cookies. Secret values are masked here but sent in the request.")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Variable table with a trailing placeholder row, in the same spirit as `KeyValueEditor`.
+private struct EnvironmentVariableEditor: View {
+    @Binding var environment: RequestEnvironment
+    @State private var placeholderID = UUID()
+
+    private var rows: [EnvironmentVariable] {
+        environment.variables + [EnvironmentVariable(id: placeholderID)]
+    }
+
+    private func binding(for id: UUID) -> Binding<EnvironmentVariable> {
+        Binding(
+            get: { environment.variables.first { $0.id == id } ?? EnvironmentVariable(id: id) },
+            set: { newValue in
+                if let index = environment.variables.firstIndex(where: { $0.id == id }) {
+                    environment.variables[index] = newValue
+                } else if !newValue.name.isEmpty || !newValue.value.isEmpty {
+                    environment.variables.append(newValue)
+                    placeholderID = UUID()
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    headerRow
+                    ForEach(rows) { row in
+                        Divider()
+                        EnvironmentVariableRow(
+                            variable: binding(for: row.id),
+                            isPlaceholder: row.id == placeholderID,
+                            onDelete: { environment.variables.removeAll { $0.id == row.id } }
+                        )
+                    }
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12))
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .padding(1)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private static let checkboxWidth: CGFloat = 30
+    private static let secretWidth: CGFloat = 44
+    private static let deleteWidth: CGFloat = 28
+
+    private var headerRow: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: Self.checkboxWidth)
+            Divider()
+            Text("Name").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+            Divider()
+            Text("Value").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+            Divider()
+            Text("Secret").frame(width: Self.secretWidth)
+            Divider()
+            Color.clear.frame(width: Self.deleteWidth)
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .frame(height: 26)
+        .background(Color.primary.opacity(0.025))
+    }
+}
+
+private struct EnvironmentVariableRow: View {
+    @Binding var variable: EnvironmentVariable
+    let isPlaceholder: Bool
+    let onDelete: () -> Void
+    @State private var isHoveringValue = false
+    @FocusState private var valueIsFocused: Bool
+    @AppStorage(SettingsKey.maskSensitiveHeaders) private var maskSetting = true
+
+    private var isMasked: Bool {
+        variable.isSecret && maskSetting && !isHoveringValue && !valueIsFocused && !variable.value.isEmpty
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Toggle("", isOn: $variable.isEnabled)
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .frame(width: 30)
+
+            Divider()
+
+            TextField("Name", text: $variable.name)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, design: .monospaced))
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider()
+
+            ZStack(alignment: .leading) {
+                TextField("Value", text: $variable.value)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12, design: .monospaced))
+                    .focused($valueIsFocused)
+                    .opacity(isMasked ? 0 : 1)
+                if isMasked {
+                    Text(SensitiveHeaders.mask)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onHover { isHoveringValue = $0 }
+            .help(variable.isSecret ? "Hidden because this variable is secret. Hover to show." : "")
+
+            Divider()
+
+            Toggle("", isOn: $variable.isSecret)
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .frame(width: 44)
+                .help("Hide this value in the editor")
+
+            Divider()
+
+            Button(action: onDelete) {
+                Image(systemName: "minus.circle")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .frame(width: 28)
+            .disabled(isPlaceholder)
+            .opacity(isPlaceholder ? 0 : 1)
+        }
+        .frame(height: 30)
+    }
+}
