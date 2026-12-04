@@ -27,6 +27,14 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             header
 
+            // 搜索框固定在列表上方，不随列表滚动。
+            SidebarSearchField(
+                text: $search,
+                prompt: mode == .history ? "Search history" : "Search collections"
+            )
+            .padding(.horizontal, Metrics.spacingL)
+            .padding(.bottom, Metrics.spacingM)
+
             if mode == .history, !historySelection.isEmpty {
                 historySelectionBar
             }
@@ -41,7 +49,6 @@ struct Sidebar: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.sidebar)
-        .searchable(text: $search, placement: .sidebar, prompt: mode == .history ? "Search history" : "Search collections")
         .onChange(of: mode) {
             historySelection.removeAll()
         }

@@ -36,7 +36,7 @@ struct BodyKindMenu: View {
                 Text(kind.title)
                     .font(.system(size: 11, weight: .medium))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8)

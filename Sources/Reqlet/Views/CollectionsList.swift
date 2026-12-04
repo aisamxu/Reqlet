@@ -89,6 +89,9 @@ struct CollectionsList: View {
                                     .foregroundStyle(.tertiary)
                                     .padding(.trailing, 8)
                             }
+                            // 让整行（名称、空白、数量）都参与右键命中，而不只是文字本身。
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                             .help(collection.name)
                             .contextMenu {
                                 Button("Rename…") { startRename(.collection(collection.id), current: collection.name) }
@@ -178,19 +181,14 @@ private struct SavedRequestRow: View {
         HStack(spacing: 8) {
             MethodLabel(method: request.spec.method)
                 .frame(width: 50, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(request.name)
-                    .font(.system(size: 12))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(request.spec.hostLabel ?? request.spec.url)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            // 只显示名称：同样高度能多放一倍条目；完整 URL 放进 tooltip。
+            Text(request.name)
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .truncationMode(.middle)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 1)
         .contentShape(Rectangle())
         .help("\(request.spec.method.rawValue) \(request.spec.url)\nClick to open · Right-click for more")
     }

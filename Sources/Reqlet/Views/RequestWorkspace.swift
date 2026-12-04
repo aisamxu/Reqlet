@@ -74,7 +74,13 @@ struct RequestWorkspace: View {
             HStack(spacing: 8) {
                 TabSwitcher(
                     selection: $section,
-                    items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
+                    items: RequestSection.allCases.map {
+                        TabSwitcher.Item(
+                            value: $0,
+                            title: title(for: $0),
+                            showsDot: showsDot(for: $0)
+                        )
+                    }
                 )
                 .accessibilityLabel("Request section")
 
@@ -110,11 +116,11 @@ struct RequestWorkspace: View {
         .background(Theme.content)
     }
 
-    private func label(for item: RequestSection) -> String {
+    private func title(for item: RequestSection) -> String {
         switch item {
         case .params:
-            let count = tab.spec.params.filter { $0.isEnabled && !$0.key.isEmpty }.count
-            return count > 0 ? "Params (\(count))" : "Params"
+            // 数量改用圆点提示，标签保持固定宽度。
+            return "Params"
         case .headers:
             let count = tab.spec.enabledHeaders.count
             return count > 0 ? "Headers (\(count))" : "Headers"
@@ -124,6 +130,39 @@ struct RequestWorkspace: View {
         case .body:
             // 具体格式由右侧的 BodyKindMenu 显示，标签保持简短，窄窗口下也不挤。
             return "Body"
+        }
+    }
+
+    /// Params / Body 有内容时显示小圆点，让用户不用点进去就知道哪里有内容。
+    private func showsDot(for item: RequestSection) -> Bool {
+        switch item {
+        case .params:
+            return tab.spec.params.contains {
+                $0.isEnabled && !$0.key.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        case .body:
+            return bodyHasContent
+        case .headers, .cookies:
+            return false
+        }
+    }
+
+    private var bodyHasContent: Bool {
+        switch tab.spec.bodyKind {
+        case .none:
+            return false
+        case .json, .xml, .text, .sparql:
+            return !tab.spec.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .form:
+            return tab.spec.formFields.contains {
+                $0.isEnabled && !$0.key.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        case .multipart:
+            return tab.spec.multipartFields.contains {
+                $0.isEnabled && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        case .file:
+            return !tab.spec.bodyFilePath.trimmingCharacters(in: .whitespaces).isEmpty
         }
     }
 }

@@ -19,6 +19,8 @@ enum Theme {
     /// 侧边栏搜索框 / 紧凑按钮底色。
     static let searchField = Color(nsColor: dynamic(light: 0xEFEDE9, dark: 0x2E2E2E))
     static let success = Color(nsColor: dynamic(light: 0x007F31, dark: 0x4CC38A))
+    /// 标签页有未保存改动时的提示色（琥珀色，和 POST 的黄色区分开）。
+    static let unsaved = Color(nsColor: dynamic(light: 0xB45309, dark: 0xFBBF24))
 
     // HTTP methods
     static let get = Color(nsColor: dynamic(light: 0x007F31, dark: 0x4CC38A))
@@ -68,6 +70,30 @@ enum Theme {
             alpha: 1
         )
     }
+}
+
+/// 统一圆角、间距和控件高度，避免每个视图各写一套硬编码。
+enum Metrics {
+    // 圆角
+    static let radiusSmall: CGFloat = 4
+    static let radiusControl: CGFloat = 6
+    static let radiusField: CGFloat = 8
+
+    // 控件高度
+    static let controlHeight: CGFloat = 22
+    static let searchHeight: CGFloat = 26
+    static let sectionHeaderHeight: CGFloat = 42
+
+    // 间距
+    static let spacingXS: CGFloat = 4
+    static let spacingS: CGFloat = 6
+    static let spacingM: CGFloat = 8
+    static let spacingL: CGFloat = 10
+    static let spacingXL: CGFloat = 12
+    static let contentPadding: CGFloat = 14
+
+    /// 自定义分栏手柄的命中宽度（视觉上仍是一条细线）。
+    static let splitHandle: CGFloat = 8
 }
 
 extension HTTPMethod {
