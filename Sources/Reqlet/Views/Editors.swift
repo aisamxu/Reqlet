@@ -243,13 +243,11 @@ struct BodyEditor: View {
                 CodeTextView(
                     text: $spec.bodyText,
                     isEditable: true,
-                    language: spec.bodyKind == .json ? .json : (spec.bodyKind == .xml ? .markup : .plain)
+                    language: spec.bodyKind == .json ? .json : (spec.bodyKind == .xml ? .markup : .plain),
+                    showsLineNumbers: true
                 )
+                // 去掉外框，只保留圆角裁剪，让编辑区与周围画布连成一体。
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.12))
-                )
                 // JSON 的校验与格式化浮在编辑器右上角，不再单独占一行。
                 .overlay(alignment: .topTrailing) {
                     if spec.bodyKind == .json {
@@ -275,15 +273,22 @@ struct BodyEditor: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.orange)
             }
-            Button("Beautify") {
+            // 魔棒图标替代文字按钮：格式化 JSON 更像“整理”，也更省编辑器空间。
+            Button {
                 if let pretty = JSONFormatter.prettyPrinted(spec.bodyText) { spec.bodyText = pretty }
+            } label: {
+                Image(systemName: "wand.and.stars")
+                    .font(.system(size: 12))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
-            .controlSize(.small)
+            .buttonStyle(.borderless)
             .disabled(jsonIsInvalid || spec.bodyText.isEmpty)
-            .tooltip(jsonIsInvalid ? "Fix the JSON before formatting it" : "Re-indent the JSON body")
+            .tooltip(jsonIsInvalid ? "Fix the JSON before formatting it" : "Beautify JSON")
+            .accessibilityLabel("Beautify JSON")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
         .background(.regularMaterial, in: Capsule(style: .continuous))
         .overlay(Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
     }

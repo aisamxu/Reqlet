@@ -207,6 +207,7 @@ private struct URLBar: View {
     let store: AppStore
     @State private var isURLFocused = false
     @State private var didCopy = false
+    @State private var isSendHovering = false
 
     private var isURLEmpty: Bool { tab.spec.url.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -289,10 +290,51 @@ private struct URLBar: View {
                     .frame(height: 22)
                     .accessibilityLabel("URL")
                 }
-                .padding(.trailing, 10)
+                .padding(.trailing, 8)
+
+                // 复制 cURL 与保存收进 URL 胶囊最右侧；留出 6pt 间距避免误触。
+                HStack(spacing: 6) {
+                    Button {
+                        store.copyAsCurl(tab.spec)
+                        didCopy = true
+                    } label: {
+                        Image(systemName: didCopy ? "checkmark" : "terminal")
+                            .contentTransition(.symbolEffect(.replace))
+                            .font(.system(size: 12))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isURLEmpty)
+                    .tooltip(didCopy ? "Copied as cURL ✓" : "Copy as cURL (⇧⌘C)")
+                    .accessibilityLabel(didCopy ? "Copied as cURL" : "Copy as cURL")
+                    // Reverts the checkmark; cancelled automatically if the view goes away.
+                    .task(id: didCopy) {
+                        guard didCopy else { return }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        didCopy = false
+                    }
+
+                    Button {
+                        store.saveSelected()
+                    } label: {
+                        // 托盘字形比终端图标高约 1.5pt，上移一点让两者视觉底边对齐。
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(.system(size: 12))
+                            .offset(y: -1.5)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isURLEmpty || (tab.savedRequestID != nil && !tab.hasUnsavedChanges))
+                    .tooltip(saveTooltip)
+                    .accessibilityLabel("Save request")
+                }
+                .padding(.trailing, 8)
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
             .background(Capsule().fill(Color(nsColor: .textBackgroundColor)))
             .overlay(
                 Capsule().strokeBorder(isURLFocused ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: 1)
@@ -310,47 +352,34 @@ private struct URLBar: View {
                     .controlSize(.large)
                     .tooltip("Cancel request (⌘.)")
             } else {
+                // 浅色 tint 胶囊：浅色外观下发丝蓝色底比实心蓝更贴合整体色调。
                 Button {
                     store.send(tab)
                 } label: {
-                    Label("Send", systemImage: "paperplane.fill")
-                        .frame(minWidth: 60)
+                    HStack(spacing: 5) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Send")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Color.accentColor.opacity(isURLEmpty ? 0.45 : 1))
+                    .padding(.horizontal, 14)
+                    .frame(height: 30)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.accentColor.opacity(isURLEmpty ? 0.06 : (isSendHovering ? 0.2 : 0.12)))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(isURLEmpty ? 0.12 : 0.28))
+                    )
+                    .contentShape(Capsule(style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(.plain)
+                .onHover { isSendHovering = $0 }
                 .disabled(isURLEmpty)
                 .tooltip(isURLEmpty ? "Enter a URL to send" : "Send request (⌘↩)")
             }
-
-            Button {
-                store.copyAsCurl(tab.spec)
-                didCopy = true
-            } label: {
-                Image(systemName: didCopy ? "checkmark" : "terminal")
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 20)
-            }
-            .controlSize(.large)
-            .disabled(isURLEmpty)
-            .tooltip(didCopy ? "Copied as cURL ✓" : "Copy as cURL (⇧⌘C)")
-            .accessibilityLabel(didCopy ? "Copied as cURL" : "Copy as cURL")
-            // Reverts the checkmark; cancelled automatically if the view goes away.
-            .task(id: didCopy) {
-                guard didCopy else { return }
-                try? await Task.sleep(for: .seconds(1.5))
-                didCopy = false
-            }
-
-            Button {
-                store.saveSelected()
-            } label: {
-                Image(systemName: "tray.and.arrow.down")
-                    .frame(width: 20)
-            }
-            .controlSize(.large)
-            .disabled(isURLEmpty || (tab.savedRequestID != nil && !tab.hasUnsavedChanges))
-            .tooltip(saveTooltip)
-            .accessibilityLabel("Save request")
         }
     }
 }
