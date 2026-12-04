@@ -32,7 +32,7 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 - **JSON editing** with syntax highlighting, Beautify, and automatic `{}`, `[]` and `""` pairing. Invalid JSON is flagged without blocking the send.
 
 **Environments**
-- **Environments** open as a regular tab (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd>); the active environment is picked from the menu in the toolbar.
+- **Environments** open in a resizable sheet (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd>); the active environment is picked from the menu in the toolbar.
 - Use `{{name}}` in the URL, query params, headers, body and cookies. Variable values can reference other variables (up to 10 levels).
 - **URL variable assistance:** defined `{{variables}}` are highlighted in green, undefined ones in orange. Typing `{{` lists matching names; <kbd>Tab</kbd> completes the name. Hover a variable to see its value.
 - **Undefined names** are sent as written and the URL bar shows a warning; the request isn't blocked.
@@ -82,7 +82,7 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 
 ## Download
 
-Get the latest **Reqlet-x.y.z.dmg** for Apple silicon from [Releases](https://github.com/aisamxu/reqlet/releases/latest). Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon Macs with macOS 14 or later; Intel Macs aren't supported.
+Get the latest **Reqlet-x.y.z.dmg** for Apple silicon from [Releases](https://github.com/aisamxu/reqlet/releases/latest). Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app and DMG are signed with a Developer ID certificate and notarized by Apple, so Gatekeeper opens it normally. A locally built, ad-hoc signed copy still needs a right-click → **Open**. It runs on Apple silicon Macs with macOS 14 or later; Intel Macs aren't supported.
 
 ## Requirements
 
@@ -104,7 +104,7 @@ ARCH=arm64 ./scripts/build-app.sh   # or build one architecture explicitly
 
 The build works with the Command Line Tools alone. If Swift is missing, install them with `xcode-select --install`; no full Xcode download is needed. Because Reqlet doesn't use `#Preview`, the missing `SwiftUIMacros` plugin is not a problem. Adding SwiftUI preview macros later would require a full Xcode toolchain.
 
-The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs otherwise. CI releases use a Developer ID certificate when the repository secrets are configured, so updates keep the same signing identity and macOS doesn't need to re-authorize Keychain access after every rebuild. Developer ID builds still aren't notarized, so the first launch needs a right-click → **Open**.
+The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs otherwise. CI releases use a Developer ID certificate when the repository secrets are configured, so updates keep the same signing identity and macOS doesn't need to re-authorize Keychain access after every rebuild. Releases are also notarized by Apple and stapled, so the first launch doesn't need a right-click → **Open**.
 
 ## Keyboard shortcuts
 
@@ -133,7 +133,7 @@ The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs other
 - **Environment variables are expanded only when sending or copying as cURL.** Tabs, history, collections and disk files keep the `{{name}}` placeholders, so secret values stored in an environment aren't duplicated into every saved request.
 - **Hidden values are only hidden on screen.** Secret headers and secret environment variables are still sent, saved and included in Copy as cURL.
 - **Closed tabs** can be reopened until you quit. They aren't saved to disk.
-- **No cookies or cache between requests.** Each request uses a fresh connection, which is also what makes the full DNS/TCP/TLS timing available every time.
+- **No connection reuse or HTTP cache.** Each request uses a fresh connection, which is also what makes the full DNS/TCP/TLS timing available every time. Cookies set by responses are kept separately in Reqlet's own cookie jar when "Remember cookies" is on.
 - **Exported collection files are plain JSON.** By default they don't contain secret values.
 - **HTML previews** run without JavaScript and with no persistent storage. Links open in your browser.
 - **Other data folders:** set `REQLET_DATA_DIR=/some/folder` to run against another folder, handy for demos.
@@ -146,7 +146,12 @@ Push a version tag and GitHub Actions runs the tests, builds an arm64-only Reqle
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Release signing uses these repository secrets (Settings → Secrets and variables → Actions): `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` and `KEYCHAIN_PASSWORD`. Without them the workflow falls back to ad-hoc signing. Running the **Release** workflow by hand from the Actions tab builds the DMG as a workflow artifact without publishing a release.
+Release signing and notarization use these repository secrets (Settings → Secrets and variables → Actions):
+
+- `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`: the Developer ID Application certificate and a temporary keychain for signing.
+- `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`, `NOTARY_PRIVATE_KEY`: an App Store Connect API key (`.p8`) used by `notarytool`.
+
+Without the certificate secrets the workflow falls back to ad-hoc signing and skips notarization. Running the **Release** workflow by hand from the Actions tab builds the DMG as a workflow artifact without publishing a release.
 
 The tag sets the version shown in About Reqlet, and the release notes list the commit titles since the previous tag (edit them on GitHub afterwards if needed).
 
