@@ -5,6 +5,10 @@ enum WorkspaceLayout: String, CaseIterable, Identifiable {
     case vertical
     case horizontal
 
+    static let storageKey = "workspaceLayout"
+    /// 左右并排是默认布局：请求在左、响应在右。
+    static let defaultLayout: WorkspaceLayout = .horizontal
+
     var id: String { rawValue }
 
     var title: String {
@@ -28,7 +32,7 @@ enum WorkspaceLayout: String, CaseIterable, Identifiable {
 
 /// 22×22 的图标按钮，放在顶部工具栏和响应头部。
 struct LayoutToggle: View {
-    @AppStorage("workspaceLayout") private var layout = WorkspaceLayout.vertical
+    @AppStorage(WorkspaceLayout.storageKey) private var layout = WorkspaceLayout.defaultLayout
 
     var body: some View {
         Button {

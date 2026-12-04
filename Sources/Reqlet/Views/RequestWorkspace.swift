@@ -10,7 +10,10 @@ struct RequestWorkspace: View {
     @Bindable var tab: RequestTab
     let store: AppStore
     @State private var section: RequestSection
-    @AppStorage("workspaceLayout") private var layout = WorkspaceLayout.vertical
+    @AppStorage(WorkspaceLayout.storageKey) private var layout = WorkspaceLayout.defaultLayout
+    // 横、纵布局各记一份分割比例，切换时互不覆盖。
+    @AppStorage("workspaceSplitRatio.horizontal") private var horizontalRatio = 0.5
+    @AppStorage("workspaceSplitRatio.vertical") private var verticalRatio = 0.45
 
     init(tab: RequestTab, store: AppStore) {
         self.tab = tab
@@ -31,66 +34,58 @@ struct RequestWorkspace: View {
     }
 
     var body: some View {
-        Group {
-            switch layout {
-            case .vertical:
-                VSplitView {
-                    editorPane
-                        .frame(minHeight: 200, idealHeight: 300)
-                    ResponsePanel(tab: tab)
-                        .frame(minHeight: 200)
-                }
-            case .horizontal:
-                HSplitView {
-                    editorPane
-                        .frame(minWidth: 380, idealWidth: 520)
-                    ResponsePanel(tab: tab)
-                        .frame(minWidth: 380)
-                }
+        VStack(spacing: 0) {
+            // URL 栏放在分栏外：切换横/纵布局时始终通栏，也不会被重建。
+            URLBar(tab: tab, store: store)
+                .padding(.horizontal, Metrics.contentPadding)
+                .padding(.top, Metrics.spacingXL)
+
+            if !tab.unresolvedVariables.isEmpty {
+                warningBanner
+                    .padding(.horizontal, Metrics.contentPadding)
+                    .padding(.top, Metrics.spacingS)
             }
+
+            ResizableSplit(
+                axis: layout == .horizontal ? .horizontal : .vertical,
+                ratio: splitRatio,
+                minFirst: layout == .horizontal ? 380 : 180,
+                minSecond: layout == .horizontal ? 300 : 200
+            ) {
+                editorPane
+            } second: {
+                ResponsePanel(tab: tab)
+            }
+            .padding(.top, Metrics.spacingM)
         }
         // Persisting is a side effect of editing, so it can't be a computed value.
         .onChange(of: tab.spec) { store.scheduleTabsSave() }
     }
 
+    private var splitRatio: Binding<Double> {
+        layout == .horizontal
+            ? Binding(get: { horizontalRatio }, set: { horizontalRatio = $0 })
+            : Binding(get: { verticalRatio }, set: { verticalRatio = $0 })
+    }
+
+    private var warningBanner: some View {
+        // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
+        HStack(spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10))
+            Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.orange)
+        .help("Define these names in the active environment, or they are sent as written.")
+    }
+
     private var editorPane: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            URLBar(tab: tab, store: store)
-            if !tab.unresolvedVariables.isEmpty {
-                // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
-                HStack(spacing: 5) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10))
-                    Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 0)
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 4)
-                .help("Define these names in the active environment, or they are sent as written.")
-            }
-            HStack(spacing: 8) {
-                TabSwitcher(
-                    selection: $section,
-                    items: RequestSection.allCases.map {
-                        TabSwitcher.Item(
-                            value: $0,
-                            title: title(for: $0),
-                            showsDot: showsDot(for: $0)
-                        )
-                    }
-                )
-                .accessibilityLabel("Request section")
-
-                Spacer(minLength: 4)
-
-                BodyKindMenu(kind: $tab.spec.bodyKind) {
-                    section = .body
-                }
-            }
-
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader
             Group {
                 switch section {
                 case .params:
@@ -111,9 +106,49 @@ struct RequestWorkspace: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(14)
+        .padding(.horizontal, Metrics.contentPadding)
+        .padding(.bottom, Metrics.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.content)
+    }
+
+    /// 分区切换行固定 42pt 高，和响应头部对齐；窄宽度下自动折成两行。
+    private var sectionHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Metrics.spacingM) {
+                sectionSwitcher
+                Spacer(minLength: Metrics.spacingXS)
+                bodyKindMenu
+            }
+            VStack(alignment: .leading, spacing: Metrics.spacingS) {
+                sectionSwitcher
+                HStack {
+                    Spacer(minLength: 0)
+                    bodyKindMenu
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Metrics.sectionHeaderHeight)
+    }
+
+    private var sectionSwitcher: some View {
+        TabSwitcher(
+            selection: $section,
+            items: RequestSection.allCases.map {
+                TabSwitcher.Item(
+                    value: $0,
+                    title: title(for: $0),
+                    showsDot: showsDot(for: $0)
+                )
+            }
+        )
+        .accessibilityLabel("Request section")
+    }
+
+    private var bodyKindMenu: some View {
+        BodyKindMenu(kind: $tab.spec.bodyKind) {
+            section = .body
+        }
     }
 
     private func title(for item: RequestSection) -> String {

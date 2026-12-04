@@ -43,6 +43,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Reqlet" "$APP/Contents/MacOS/Reqlet"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# SwiftPM 资源包（品牌 logo）：Bundle.module 会在 .app/Contents/Resources 下查找。
+if [ -d "$BIN_DIR/Reqlet_Reqlet.bundle" ]; then
+  cp -R "$BIN_DIR/Reqlet_Reqlet.bundle" "$APP/Contents/Resources/"
+fi
 # REQLET_VERSION=1.2.0 stamps the version shown in About Reqlet (releases set it from the tag).
 if [[ -n "${REQLET_VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $REQLET_VERSION" "$APP/Contents/Info.plist"

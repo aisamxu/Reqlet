@@ -11,7 +11,9 @@ let package = Package(
         .target(name: "ReqletCore"),
         .executableTarget(
             name: "Reqlet",
-            dependencies: ["ReqletCore"]
+            dependencies: ["ReqletCore"],
+            // 品牌 logo 随可执行文件打包，保证 swift run 和 .app 都显示同一个图标。
+            resources: [.process("Resources")]
         ),
         .testTarget(name: "ReqletCoreTests", dependencies: ["ReqletCore"]),
     ]
