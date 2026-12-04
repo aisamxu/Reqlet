@@ -134,6 +134,15 @@ private struct WindowTopBar: View {
 /// 顶部栏里的品牌：应用图标 + 名称。
 private struct TopBarBrand: View {
     private static let logo: NSImage? = {
+        // .app 打包后资源包按标准结构放在 Contents/Resources；SwiftPM 6.1 的
+        // Bundle.module 访问器只在 app 根目录查找，找不到会直接 fatalError，
+        // 因此这里先显式定位，避免安装版启动时崩溃。
+        if let url = Bundle.main.resourceURL?
+            .appendingPathComponent("Reqlet_Reqlet.bundle/Logo.png"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        // swift run 时资源包在可执行文件旁，交给 SwiftPM 的访问器。
         if let url = Bundle.module.url(forResource: "Logo", withExtension: "png"),
            let image = NSImage(contentsOf: url) {
             return image
