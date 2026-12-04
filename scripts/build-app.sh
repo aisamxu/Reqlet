@@ -5,20 +5,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# SwiftUI's macros (@State etc.) ship only with Xcode, not with the Command Line Tools.
-DEV_DIR="${DEVELOPER_DIR:-$(xcode-select -p 2>/dev/null || true)}"
-if [[ "$DEV_DIR" != *.app/Contents/Developer ]]; then
-  cat >&2 <<MSG
-error: Reqlet needs Xcode to build, but the active developer directory is:
-  ${DEV_DIR:-<none>}
-The Command Line Tools don't include SwiftUI's macro plugin, so the build fails with
-"plugin for module 'SwiftUIMacros' not found". Install Xcode, then either:
-  sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-or run once with:
-  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer $0
-MSG
+# 只依赖 Swift 6.1+ 工具链：完整 Xcode 和 Command Line Tools 都可以构建。
+# 项目没有使用 #Preview 等 SwiftUIMacros；@Observable / Swift Testing 的宏插件 CLT 已自带。
+if ! command -v swift >/dev/null 2>&1; then
+  echo "error: swift not found. Install the Command Line Tools: xcode-select --install" >&2
   exit 1
 fi
+SWIFT_VERSION="$(swift --version 2>&1 | sed -nE 's/.*Swift version ([0-9]+\.[0-9]+).*/\1/p' | head -1)"
+case "$SWIFT_VERSION" in
+  6.[1-9]*|[7-9].*) ;;
+  *)
+    echo "error: Reqlet needs Swift 6.1 or later; found ${SWIFT_VERSION:-unknown}." >&2
+    echo "Install Command Line Tools for Xcode 16.3+ with: xcode-select --install" >&2
+    exit 1
+    ;;
+esac
 
 # Regenerate the icon when the master PNG is newer than the .icns.
 if [ ! -f Resources/AppIcon.icns ] || [ Resources/AppIcon.png -nt Resources/AppIcon.icns ]; then scripts/make-icon.sh; fi

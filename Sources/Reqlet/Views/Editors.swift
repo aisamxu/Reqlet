@@ -137,6 +137,31 @@ private struct KeyValueRow: View {
         return suggestions.values(for: item.key, matching: item.value)
     }
 
+    /// macOS 15 才提供 TextField 内联补全；macOS 14 上退化为普通输入框，不影响发送。
+    @ViewBuilder
+    private var keyField: some View {
+        let field = TextField("Key", text: $item.key)
+            .textFieldStyle(.plain)
+            .focused($keyIsFocused)
+        if #available(macOS 15, *) {
+            field.textInputSuggestions(keySuggestions, id: \.self) { Text($0).textInputCompletion($0) }
+        } else {
+            field
+        }
+    }
+
+    @ViewBuilder
+    private var valueField: some View {
+        let field = TextField("Value", text: $item.value)
+            .textFieldStyle(.plain)
+            .focused($valueIsFocused)
+        if #available(macOS 15, *) {
+            field.textInputSuggestions(valueSuggestions, id: \.self) { Text($0).textInputCompletion($0) }
+        } else {
+            field
+        }
+    }
+
     var body: some View {
         KeyValueEditor.columns(
             checkbox: Group {
@@ -149,15 +174,9 @@ private struct KeyValueRow: View {
                         .help(item.isEnabled ? "Included. Click to disable." : "Excluded. Click to enable.")
                 }
             },
-            key: TextField("Key", text: $item.key)
-                .textFieldStyle(.plain)
-                .focused($keyIsFocused)
-                .textInputSuggestions(keySuggestions, id: \.self) { Text($0).textInputCompletion($0) }
+            key: keyField
                 .opacity(item.isEnabled || isPlaceholder ? 1 : 0.45),
-            value: TextField("Value", text: $item.value)
-                .textFieldStyle(.plain)
-                .focused($valueIsFocused)
-                .textInputSuggestions(valueSuggestions, id: \.self) { Text($0).textInputCompletion($0) }
+            value: valueField
                 // The field stays in place (keeping layout and focus); the mask just covers it.
                 .opacity(isMasked ? 0 : 1)
                 .overlay(alignment: .leading) {

@@ -87,6 +87,7 @@ struct VariableURLField: NSViewRepresentable {
         VariableInfoPanel.shared.hide()
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: VariableURLField
         weak var textView: HoverTextView?

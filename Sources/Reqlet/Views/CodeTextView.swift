@@ -92,6 +92,7 @@ struct CodeTextView: NSViewRepresentable {
         }
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: CodeTextView
         private(set) var language: CodeLanguage

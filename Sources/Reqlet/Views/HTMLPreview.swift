@@ -55,6 +55,7 @@ struct HTMLPreview: NSViewRepresentable {
         webView.loadHTMLString(html, baseURL: baseURL)
     }
 
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedHTML: String?
         var loadedBaseURL: URL?

@@ -82,12 +82,12 @@ Reqlet is a small SwiftUI app for the 90% of API work that doesn't need an accou
 
 ## Download
 
-Get the latest **Reqlet-x.y.z.dmg** for Apple silicon from [Releases](https://github.com/aisamxu/reqlet/releases/latest). Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon Macs with macOS 15 or later; Intel Macs aren't supported.
+Get the latest **Reqlet-x.y.z.dmg** for Apple silicon from [Releases](https://github.com/aisamxu/reqlet/releases/latest). Open it and drag **Reqlet** to Applications. `SHA256SUMS.txt` is attached too. The app is signed with a Developer ID certificate but not notarized, so the first launch needs a right-click → **Open**, or run `sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app`. It runs on Apple silicon Macs with macOS 14 or later; Intel Macs aren't supported.
 
 ## Requirements
 
-- macOS 15 or later
-- Xcode 26 or later (Swift 6.2 toolchain), only needed to build it. The Command Line Tools alone aren't enough: SwiftUI's macros ship only with Xcode.
+- macOS 14 or later
+- Command Line Tools for Xcode 16.3 or later (Swift 6.1+), or a full Xcode with the same toolchain. **Full Xcode is not required**: the Command Line Tools include the macro plugins used by `@Observable` and Swift Testing. Reqlet doesn't use `#Preview` or other SwiftUI-only macros.
 
 ## Build & install
 
@@ -102,13 +102,7 @@ ARCH=arm64 ./scripts/build-app.sh   # or build one architecture explicitly
 
 `swift run Reqlet` also works for quick iterations.
 
-If the build fails with `plugin for module 'SwiftUIMacros' not found`, Swift is using the Command Line Tools instead of Xcode. Point it at Xcode:
-
-```bash
-sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-# or, for a single command:
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
-```
+The build works with the Command Line Tools alone. If Swift is missing, install them with `xcode-select --install`; no full Xcode download is needed. Because Reqlet doesn't use `#Preview`, the missing `SwiftUIMacros` plugin is not a problem. Adding SwiftUI preview macros later would require a full Xcode toolchain.
 
 The build script signs with `CODESIGN_IDENTITY` when set, and ad-hoc signs otherwise. CI releases use a Developer ID certificate when the repository secrets are configured, so updates keep the same signing identity and macOS doesn't need to re-authorize Keychain access after every rebuild. Developer ID builds still aren't notarized, so the first launch needs a right-click → **Open**.
 

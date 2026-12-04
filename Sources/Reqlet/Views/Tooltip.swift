@@ -63,6 +63,7 @@ private struct TooltipAnchorView: NSViewRepresentable {
 }
 
 /// One borderless, click-through panel shared by all tooltips.
+@MainActor
 private final class TooltipPanel {
     static let shared = TooltipPanel()
 

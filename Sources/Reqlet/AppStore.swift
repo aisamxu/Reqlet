@@ -10,6 +10,7 @@ enum URLUpdateResult {
     case failed(Error)
 }
 
+@MainActor
 @Observable
 final class RequestTab: Identifiable {
     let id: UUID
@@ -167,6 +168,7 @@ nonisolated struct ToastMessage: Identifiable, Equatable, Sendable {
     let text: String
 }
 
+@MainActor
 @Observable
 final class AppStore {
     var tabs: [RequestTab]
