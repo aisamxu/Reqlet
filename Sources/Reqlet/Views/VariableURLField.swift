@@ -97,9 +97,21 @@ struct VariableURLField: NSViewRepresentable {
         private var completionNames: [String] = []
         private var completionIndex = 0
         private var definedNames: Set<String> = []
+        /// 文本未变时复用上次的变量解析结果。鼠标每次移动都会查询悬停位置，
+        /// 不缓存的话同一行 URL 会被反复扫描。
+        private var referenceCache: (text: String, references: [VariableReference])?
 
         init(_ parent: VariableURLField) {
             self.parent = parent
+        }
+
+        private func references(in text: String) -> [VariableReference] {
+            if let referenceCache, referenceCache.text == text {
+                return referenceCache.references
+            }
+            let references = TemplateVariables.references(in: text)
+            referenceCache = (text, references)
+            return references
         }
 
         // MARK: 文本同步与高亮
@@ -127,7 +139,7 @@ struct VariableURLField: NSViewRepresentable {
             storage.setAttributes([.font: font, .foregroundColor: NSColor.textColor], range: full)
             let text = storage.string
             definedNames = Set(parent.variables.keys)
-            for reference in TemplateVariables.references(in: text) {
+            for reference in references(in: text) {
                 let range = NSRange(reference.range, in: text)
                 // 未定义的变量用橙色提示，已定义的用绿色。
                 let color = parent.variables[reference.name] == nil ? NSColor(Theme.post) : NSColor(Theme.success)
@@ -253,7 +265,7 @@ struct VariableURLField: NSViewRepresentable {
                 return
             }
             let cursor = text.utf16.index(text.utf16.startIndex, offsetBy: index)
-            guard let reference = TemplateVariables.references(in: text).first(where: { $0.range.contains(cursor) }) else {
+            guard let reference = references(in: text).first(where: { $0.range.contains(cursor) }) else {
                 VariableInfoPanel.shared.hide()
                 return
             }
@@ -328,20 +340,36 @@ final class HoverTextView: NSTextView {
         trackingArea = area
     }
 
+    /// 上一次回调的字符索引。指针在同一字符内移动时无需重复更新悬停提示。
+    private var lastHoverIndex: Int?
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        // 指针重新进入时强制刷新一次，避免沿用离开前的索引而漏掉提示。
+        lastHoverIndex = nil
+    }
+
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         let point = convert(event.locationInWindow, from: nil)
-        onHoverIndex?(characterIndexForInsertion(at: point))
+        let index = characterIndexForInsertion(at: point)
+        guard index != lastHoverIndex else { return }
+        lastHoverIndex = index
+        onHoverIndex?(index)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        lastHoverIndex = nil
         onHoverIndex?(nil)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { onHoverIndex?(nil) }
+        if newWindow == nil {
+            lastHoverIndex = nil
+            onHoverIndex?(nil)
+        }
     }
 }
 
@@ -360,6 +388,10 @@ private final class VariableInfoPanel {
 
     private let panel: NSPanel
     private let host: NSHostingView<VariableHoverCard>
+    /// 上次展示的内容与字符范围；同一变量上的连续鼠标移动直接复用布局。
+    private var lastInfo: VariableHoverInfo?
+    private var lastRange: NSRange?
+    private var lastSize: NSSize?
 
     private init() {
         host = NSHostingView(rootView: VariableHoverCard(info: VariableHoverInfo()))
@@ -377,15 +409,25 @@ private final class VariableInfoPanel {
 
     func show(_ info: VariableHoverInfo, at range: NSRange, in textView: NSTextView) {
         guard let window = textView.window, window.isVisible else { return }
-        host.rootView = VariableHoverCard(info: info)
-        let size = host.fittingSize
-        panel.appearance = window.effectiveAppearance
+        let appearance = window.effectiveAppearance
         let anchor = textView.firstRect(forCharacterRange: NSRange(location: range.location, length: 0), actualRange: nil)
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? .infinite
 
-        var origin = NSPoint(x: anchor.minX, y: anchor.minY - 6 - size.height)
-        if origin.y < screen.minY { origin.y = anchor.maxY + 6 }
-        origin.x = min(max(origin.x, screen.minX + 4), screen.maxX - size.width - 4)
+        // 同一变量、相同内容且面板可见时，卡片尺寸不变；只在窗口移动或滚动
+        // 让锚点变化时同步位置，避免鼠标每移动一帧都重设内容并重新布局。
+        if panel.isVisible, info == lastInfo, range == lastRange, let size = lastSize {
+            panel.appearance = appearance
+            let origin = Self.origin(anchor: anchor, size: size, screen: screen)
+            if abs(origin.x - panel.frame.origin.x) > 0.5 || abs(origin.y - panel.frame.origin.y) > 0.5 {
+                panel.setFrame(NSRect(origin: origin, size: size), display: true)
+            }
+            return
+        }
+
+        host.rootView = VariableHoverCard(info: info)
+        let size = host.fittingSize
+        panel.appearance = appearance
+        let origin = Self.origin(anchor: anchor, size: size, screen: screen)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
         if !panel.isVisible {
             panel.alphaValue = 0
@@ -395,9 +437,20 @@ private final class VariableInfoPanel {
                 panel.animator().alphaValue = 1
             }
         }
+        lastInfo = info
+        lastRange = range
+        lastSize = size
+    }
+
+    private static func origin(anchor: NSRect, size: NSSize, screen: NSRect) -> NSPoint {
+        var origin = NSPoint(x: anchor.minX, y: anchor.minY - 6 - size.height)
+        if origin.y < screen.minY { origin.y = anchor.maxY + 6 }
+        origin.x = min(max(origin.x, screen.minX + 4), screen.maxX - size.width - 4)
+        return origin
     }
 
     func hide() {
+        guard panel.isVisible else { return }
         panel.orderOut(nil)
     }
 }
