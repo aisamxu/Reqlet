@@ -22,10 +22,20 @@ struct Sidebar: View {
     @State private var isAddingCollection = false
     @State private var newCollectionName = ""
     @State private var historySelection: Set<UUID> = []
+    /// 已展开的集合；默认为空，进入应用时全部折叠。
+    @State private var expandedCollections: Set<UUID> = []
 
     var body: some View {
         VStack(spacing: 0) {
             header
+
+            // 搜索框固定在列表上方，不随列表滚动。
+            SidebarSearchField(
+                text: $search,
+                prompt: mode == .history ? "Search history" : "Search collections"
+            )
+            .padding(.horizontal, Metrics.spacingL)
+            .padding(.bottom, Metrics.spacingM)
 
             if mode == .history, !historySelection.isEmpty {
                 historySelectionBar
@@ -33,7 +43,13 @@ struct Sidebar: View {
 
             Group {
                 switch mode {
-                case .collections: CollectionsList(store: store, search: search, sortOrder: collectionSort)
+                case .collections:
+                    CollectionsList(
+                        store: store,
+                        search: search,
+                        sortOrder: collectionSort,
+                        expanded: $expandedCollections
+                    )
                 case .history: HistoryList(store: store, search: search, selection: $historySelection)
                 }
             }
@@ -41,7 +57,6 @@ struct Sidebar: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.sidebar)
-        .searchable(text: $search, placement: .sidebar, prompt: mode == .history ? "Search history" : "Search collections")
         .onChange(of: mode) {
             historySelection.removeAll()
         }
@@ -115,6 +130,8 @@ struct Sidebar: View {
             Button("Import…") { store.importCollections() }
             Button("Export All…") { store.exportCollections() }
                 .disabled(store.library.isEmpty)
+            Button("Collapse") { expandedCollections.removeAll() }
+                .disabled(expandedCollections.isEmpty)
             Divider()
             Picker("Sort Collections", selection: $collectionSort) {
                 ForEach(CollectionSortOrder.allCases) { option in

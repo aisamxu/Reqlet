@@ -61,20 +61,32 @@ private struct LabeledLine: View {
 
 // MARK: - Items
 
+/// 响应头信息：状态徽章 + 时间/大小，再跟网络与重定向明细。
+/// 无响应、发送中、失败时也要显示对应徽章，让用户不点内容区就能判断成败。
 struct ResponseInfoBar: View {
-    let response: HTTPResponse
+    let response: HTTPResponse?
+    let isLoading: Bool
+    let errorMessage: String?
 
     var body: some View {
-        HStack(spacing: 2) {
-            if let metrics = response.metrics {
-                NetworkItem(metrics: metrics, isSecure: response.finalURL?.scheme == "https")
+        HStack(spacing: 8) {
+            if isLoading {
+                LoadingBadge()
+            } else if errorMessage != nil {
+                ErrorBadge()
+            } else if let response {
+                StatusCodeBadge(code: response.statusCode, text: response.statusText)
+                TimeItem(response: response)
+                SizeItem(response: response)
+                if let metrics = response.metrics {
+                    NetworkItem(metrics: metrics, isSecure: response.finalURL?.scheme == "https")
+                }
+                if let metrics = response.metrics, !metrics.redirects.isEmpty {
+                    RedirectsItem(redirects: metrics.redirects, response: response)
+                }
+            } else {
+                IdleBadge()
             }
-            if let metrics = response.metrics, !metrics.redirects.isEmpty {
-                RedirectsItem(redirects: metrics.redirects, response: response)
-            }
-            StatusItem(code: response.statusCode, text: response.statusText)
-            TimeItem(response: response)
-            SizeItem(response: response)
         }
     }
 }
@@ -218,18 +230,39 @@ private struct RedirectRow: View {
     }
 }
 
-private struct StatusItem: View {
+/// 成功响应：2xx 绿、3xx 蓝、4xx 橙、5xx 红，用胶囊底色一眼区分。
+private struct StatusCodeBadge: View {
     let code: Int
     let text: String
+    @State private var isPresented = false
+    @State private var isHovering = false
+
+    private var color: Color { StatusStyle.color(for: code) }
 
     var body: some View {
-        let color = StatusStyle.color(for: code)
-        InfoItem(help: "What \(code) means") {
-            HStack(spacing: 4) {
-                Text("Status:").foregroundStyle(.secondary)
-                Text("\(code) \(text)").foregroundStyle(color).fontWeight(.medium)
+        Button {
+            isPresented.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Text("\(code)").fontWeight(.semibold)
+                Text(text).lineLimit(1)
             }
-        } details: {
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(color.opacity(isHovering || isPresented ? 0.2 : 0.12))
+            )
+            .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.3)))
+            .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help("What \(code) means")
+        .accessibilityLabel("Status \(code) \(text)")
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("\(code) \(text)").font(.headline)
                 Divider()
@@ -238,7 +271,53 @@ private struct StatusItem: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: 300, alignment: .leading)
+            .padding(16)
         }
+    }
+}
+
+private struct IdleBadge: View {
+    var body: some View {
+        Text("No Response")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.06)))
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+    }
+}
+
+private struct LoadingBadge: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            ProgressView().controlSize(.mini)
+            Text("Sending…")
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.06)))
+        .overlay(Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ErrorBadge: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 9, weight: .semibold))
+            Text("Failed")
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(Theme.delete)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule(style: .continuous).fill(Theme.delete.opacity(0.12)))
+        .overlay(Capsule(style: .continuous).strokeBorder(Theme.delete.opacity(0.3)))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -247,10 +326,9 @@ private struct TimeItem: View {
 
     var body: some View {
         InfoItem(help: "Timing breakdown") {
-            HStack(spacing: 4) {
-                Text("Time:").foregroundStyle(.secondary)
-                Text("\(response.durationMs) ms").foregroundStyle(Theme.success).fontWeight(.medium)
-            }
+            Text("\(response.durationMs) ms")
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         } details: {
             if let metrics = response.metrics, !metrics.phases.isEmpty {
                 TimingWaterfall(metrics: metrics)
@@ -330,10 +408,9 @@ private struct SizeItem: View {
 
     var body: some View {
         InfoItem(help: "Size breakdown") {
-            HStack(spacing: 4) {
-                Text("Size:").foregroundStyle(.secondary)
-                Text(formatBytes(response.transferSize)).foregroundStyle(Theme.success).fontWeight(.medium)
-            }
+            Text(formatBytes(response.transferSize))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         } details: {
             VStack(alignment: .leading, spacing: 8) {
                 if let metrics = response.metrics {

@@ -6,25 +6,12 @@ struct ContentView: View {
     @Bindable var store: AppStore
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
-    /// "Github · Reqlet" for a saved request, else host and path of the open request.
-    /// Never the query string: it often carries tokens, and window titles show up in
-    /// Mission Control, the Window menu and screen sharing.
-    private var windowSubtitle: String {
-        guard let tab = store.selectedRequestTab else { return "" }
-        if let collection = store.collection(for: tab), let name = tab.savedName {
-            return "\(collection.name) · \(name)"
-        }
-        guard let host = tab.spec.hostLabel else { return "" }
-        let path = tab.spec.urlSummary.path
-        return path.isEmpty || path == "/" ? host : host + path
-    }
-
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             Sidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
                 // 侧边栏显示时隐藏系统自带的开关：用户可以直接拖分隔条收起，
-                // 收起后由工具栏里的自定义 Show Sidebar 按钮恢复。
+                // 收起后由自定义顶部栏里的 Show Sidebar 按钮恢复。
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
@@ -38,32 +25,6 @@ struct ContentView: View {
                 }
             }
             .background(Theme.content)
-            .toolbar {
-                // 侧边栏显示时用户可以直接拖分隔条收起，所以隐藏系统开关；
-                // 收起后再提供一个恢复按钮。
-                if columnVisibility == .detailOnly {
-                    ToolbarItem(placement: .navigation) {
-                        Button {
-                            withAnimation { columnVisibility = .all }
-                        } label: {
-                            Image(systemName: "sidebar.left")
-                        }
-                        .help("Show Sidebar")
-                        .accessibilityLabel("Show Sidebar")
-                    }
-                }
-                ToolbarItem(placement: .navigation) {
-                    BrandTitle(subtitle: windowSubtitle)
-                }
-                // 把环境菜单和布局切换推到工具栏最右侧。
-                ToolbarItem(placement: .automatic) {
-                    Spacer()
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    EnvironmentMenu(store: store)
-                    LayoutToggle()
-                }
-            }
             // 关闭确认挂在 detail 上，和下方“清空历史”的确认对话框分开，避免两个
             // confirmationDialog 同时修饰同一个视图。
             .confirmationDialog(
@@ -83,12 +44,23 @@ struct ContentView: View {
                 Text("This request has changes that haven't been saved to a collection.")
             }
         }
-        // 原生标题栏/工具栏与内容区同为白色，不再显示系统材质。
-        .toolbarBackground(Theme.chrome, for: .windowToolbar)
+        // 自绘顶部栏：品牌居中、右侧三个工具，高度比系统紧凑工具栏略矮。
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                WindowTopBar(store: store, columnVisibility: $columnVisibility)
+                Rectangle()
+                    .fill(Theme.separator)
+                    .frame(height: 1)
+            }
+        }
+        // 内容顶到窗口最上沿，红绿灯和自绘栏在同一行。
+        .ignoresSafeArea(.container, edges: .top)
+        .background(WindowChromeConfigurator())
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(text: toast.text)
-                    .padding(.top, 10)
+                    // 下移到自绘顶部栏下方，避免盖住品牌和工具按钮。
+                    .padding(.top, 43)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -130,30 +102,147 @@ struct ContentView: View {
     }
 }
 
-/// 顶部品牌：应用图标 + 名称 + 当前请求的简短位置。
-private struct BrandTitle: View {
-    let subtitle: String
+/// 自绘顶部栏：品牌按窗口居中，右侧是侧栏/布局/环境三个工具。
+/// 空白区域可以拖动窗口，双击缩放。
+private struct WindowTopBar: View {
+    @Bindable var store: AppStore
+    @Binding var columnVisibility: NavigationSplitViewVisibility
+
+    var body: some View {
+        ZStack {
+            // 拖拽层铺满整条栏，按钮在上层，不影响点击。
+            WindowDragArea()
+
+            TopBarBrand()
+                .allowsHitTesting(false)
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                SidebarToggleButton(columnVisibility: $columnVisibility)
+                LayoutToggle()
+                EnvironmentMenu(store: store)
+                    .fixedSize()
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 4)
+        }
+        .frame(height: 32)
+        .background(Theme.chrome)
+    }
+}
+
+/// 顶部栏里的品牌：应用图标 + 名称。
+private struct TopBarBrand: View {
+    private static let logo: NSImage? = {
+        if let url = Bundle.module.url(forResource: "Logo", withExtension: "png"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage
+    }()
 
     var body: some View {
         HStack(spacing: 6) {
-            if let icon = NSApp.applicationIconImage {
-                Image(nsImage: icon)
+            if let logo = Self.logo {
+                Image(nsImage: logo)
                     .resizable()
+                    .interpolation(.high)
                     .frame(width: 17, height: 17)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
             Text("Reqlet")
                 .font(.system(size: 12, weight: .semibold))
-            if !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 320)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 标题栏空白区域的拖拽表面。
+private struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class DragView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                window.zoom(nil)
+            } else {
+                window.performDrag(with: event)
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 让 SwiftUI 内容真正铺进标题栏，同时保留一个空工具栏以保住红绿灯。
+private struct WindowChromeConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { configure(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        configure(nsView.window)
+    }
+
+    private func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        // 内容延伸到标题栏下面；标题栏透明后由自绘顶部栏负责背景。
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        // 空工具栏是红绿灯的宿主：完全去掉工具栏会把窗口按钮一起隐藏。
+        if window.toolbar == nil {
+            let toolbar = NSToolbar(identifier: "ReqletChrome")
+            toolbar.displayMode = .iconOnly
+            window.toolbar = toolbar
+        }
+    }
+}
+
+/// 自定义侧栏开关：图标左侧的小色块表示侧栏当前是否可见。
+private struct SidebarToggleButton: View {
+    @Binding var columnVisibility: NavigationSplitViewVisibility
+
+    private var isVisible: Bool { columnVisibility != .detailOnly }
+
+    var body: some View {
+        Button {
+            withAnimation { columnVisibility = isVisible ? .detailOnly : .all }
+        } label: {
+            SidebarToggleGlyph(isVisible: isVisible)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(isVisible ? "Hide Sidebar" : "Show Sidebar")
+        .accessibilityLabel(isVisible ? "Hide Sidebar" : "Show Sidebar")
+        .accessibilityValue(isVisible ? "Visible" : "Hidden")
+    }
+}
+
+private struct SidebarToggleGlyph: View {
+    let isVisible: Bool
+
+    var body: some View {
+        // 参考系统侧栏图标：可见时左栏填灰色，隐藏时只剩外框，不再用 accentColor。
+        HStack(spacing: 2) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(isVisible ? Color.secondary : Color.clear)
+                .frame(width: 5)
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(Color.clear)
+                .frame(width: 7)
+        }
+        .padding(2)
+        .frame(width: 18, height: 14)
+        .overlay(
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.8), lineWidth: 1)
+        )
+        .accessibilityHidden(true)
     }
 }
 
@@ -208,9 +297,6 @@ struct EnvironmentMenu: View {
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 7)
             .frame(height: 22)
@@ -218,7 +304,7 @@ struct EnvironmentMenu: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .menuIndicator(.visible)
         .help("Active environment: \(store.activeEnvironmentName)")
         .accessibilityLabel("Environment: \(store.activeEnvironmentName)")
         .onChange(of: store.environments) {
@@ -273,7 +359,10 @@ struct TabBar: View {
                             .accessibilityAction(.default) { store.newTab() }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    // 顶部自绘栏下面还残留约 5pt 的窗口安全区，
+                    // 上下边距取 4/8，让标签在“顶部线到标签栏底线”之间视觉居中。
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
                 .onChange(of: store.selectedTabID) { _, id in
                     withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
@@ -321,7 +410,7 @@ private struct TabScrollHost<Content: View>: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSHostingView<Content>, context: Context) -> CGSize? {
-        // 宽度跟随父容器，高度固定为标签栏自然高度（6 + 25 + 6）。
+        // 宽度跟随父容器，高度固定为标签栏自然高度（4 + 25 + 8）。
         CGSize(width: proposal.width ?? 320, height: 37)
     }
 }
@@ -344,19 +433,24 @@ private struct TabChip: View {
         return lines.joined(separator: "\n")
     }
 
-    private var showsCloseButton: Bool { isHovering || isSelected || tab.isDirty }
+    // 选中标签也默认隐藏关闭按钮，只有鼠标悬停时才出现。
+    private var showsCloseButton: Bool { isHovering }
+
+    /// 未保存改动优先用琥珀色，其次才是集合颜色；两者都没有时留一个透明槽位。
+    private var statusDotColor: Color? {
+        if tab.isDirty { return Theme.unsaved }
+        guard let collection else { return nil }
+        return collection.color?.color ?? .secondary
+    }
 
     var body: some View {
         HStack(spacing: 4) {
             // 整块胶囊都是选中区域，不再只有文字子区域可点。
             HStack(spacing: 6) {
-                if let collection {
-                    // Saved in a collection: a dot in its color (gray when it has none).
-                    Circle()
-                        .fill(collection.color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.tertiary))
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                }
+                Circle()
+                    .fill(statusDotColor ?? Color.clear)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
                 MethodLabel(method: tab.spec.method)
                 Text(tab.title)
                     .font(.system(size: 12, weight: isSelected ? .medium : .regular))
@@ -371,18 +465,12 @@ private struct TabChip: View {
             .padding(.vertical, 5)
             .allowsHitTesting(false)
 
-            // 关闭按钮保持独立命中区，点它不会触发选中。
+            // 关闭按钮保持独立命中区，点它不会触发选中；dirty 状态改由左侧圆点表达。
             Button(action: onClose) {
-                Group {
-                    // Like an editor: unsaved changes show as a dot that turns into the close button on hover.
-                    if tab.isDirty && !isHovering {
-                        Circle().frame(width: 7, height: 7)
-                    } else {
-                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                    }
-                }
-                .frame(width: 14, height: 14)
-                .contentShape(Rectangle())
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .frame(width: 14, height: 14)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .opacity(showsCloseButton ? 1 : 0)

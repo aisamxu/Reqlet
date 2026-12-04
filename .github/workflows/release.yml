@@ -5,8 +5,8 @@ name: Release
 # without publishing anything.
 #
 # The build is signed with the Developer ID certificate in repository secrets when
-# configured; otherwise it falls back to ad-hoc signing. It is not notarized,
-# so macOS Gatekeeper still asks for a right-click → Open on first launch.
+# configured, then notarized by Apple and stapled. Without the signing secrets it
+# falls back to ad-hoc signing and skips notarization.
 on:
   push:
     tags: ["v*"]
@@ -87,13 +87,12 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
           echo "Signing as: $IDENTITY"
 
-      - name: Build and package (arm64)
+      - name: Build and sign (arm64)
         env:
           REQLET_VERSION: ${{ steps.version.outputs.version }}
           REQLET_BUILD: ${{ github.run_number }}
           CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
-          NAME="Reqlet-$REQLET_VERSION"
           ARCH=arm64 ./scripts/build-app.sh
           ARCHS="$(lipo -archs build/Reqlet.app/Contents/MacOS/Reqlet)"
           echo "Architectures: $ARCHS"
@@ -102,7 +101,60 @@ jobs:
           if [[ "$CODESIGN_IDENTITY" != "-" ]]; then
             codesign -dv --verbose=2 build/Reqlet.app 2>&1 | grep -F 'Authority=Developer ID Application'
           fi
+
+      - name: Notarize app
+        if: steps.signing.outputs.identity != '-'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_PRIVATE_KEY: ${{ secrets.NOTARY_PRIVATE_KEY }}
+        run: |
+          # 公证凭据缺失时直接失败，避免发布一个看似正常却未公证的版本。
+          [[ -n "${NOTARY_KEY_ID:-}" && -n "${NOTARY_ISSUER_ID:-}" && -n "${NOTARY_PRIVATE_KEY:-}" ]] || {
+            echo "::error::NOTARY_KEY_ID / NOTARY_ISSUER_ID / NOTARY_PRIVATE_KEY are missing"
+            exit 1
+          }
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$NOTARY_PRIVATE_KEY" > "$KEY_PATH"
+          # 先公证 app：之后打进 DMG，用户拖出来的 app 仍带着公证票据。
+          ditto -c -k --keepParent build/Reqlet.app "$RUNNER_TEMP/Reqlet.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/Reqlet.zip" \
+            --key "$KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 30m
+          xcrun stapler staple build/Reqlet.app
+          xcrun stapler validate build/Reqlet.app
+
+      - name: Package DMG
+        env:
+          REQLET_VERSION: ${{ steps.version.outputs.version }}
+          CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: |
+          NAME="Reqlet-$REQLET_VERSION"
           ./scripts/make-dmg.sh "$NAME.dmg"
+
+      - name: Notarize DMG
+        if: steps.signing.outputs.identity != '-'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_PRIVATE_KEY: ${{ secrets.NOTARY_PRIVATE_KEY }}
+          REQLET_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          NAME="Reqlet-$REQLET_VERSION"
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$NOTARY_PRIVATE_KEY" > "$KEY_PATH"
+          xcrun notarytool submit "$NAME.dmg" \
+            --key "$KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 30m
+          xcrun stapler staple "$NAME.dmg"
+          xcrun stapler validate "$NAME.dmg"
+          spctl -a -t open --context context:primary-signature -v "$NAME.dmg"
+
+      - name: Checksums
+        env:
+          REQLET_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          NAME="Reqlet-$REQLET_VERSION"
           shasum -a 256 "$NAME.dmg" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 

@@ -10,3 +10,6 @@ Resources/AppIcon.icns
 *.p8
 *.cer
 *.mobileprovision
+
+# macOS Finder metadata
+.DS_Store

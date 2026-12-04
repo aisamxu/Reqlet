@@ -1,7 +1,7 @@
 name: CI
 
-# 每个分支与 PR 都编译并跑测试。仓库声明 swift-tools-version 6.2，
-# 本地只装了 Swift 6.1 时无法构建，因此以这个工作流的结果为准。
+# 每个分支与 PR 都编译并跑测试。仓库声明 swift-tools-version 6.1，
+# 本地 Swift 6.1+（完整 Xcode 或 Command Line Tools）即可构建。
 on:
   push:
   pull_request:

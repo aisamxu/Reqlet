@@ -2,6 +2,7 @@ import AppKit
 import ReqletCore
 import SwiftUI
 
+@MainActor
 @main
 struct ReqletApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -18,7 +19,8 @@ struct ReqletApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 820)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        // 顶部栏改为自绘：隐藏原生标题栏，只保留红绿灯。
+        .windowStyle(.hiddenTitleBar)
         .commands { ReqletCommands(store: store) }
 
         Settings {
@@ -27,6 +29,7 @@ struct ReqletApp: App {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when launched as a bare executable (`swift run`) rather than a .app bundle.
@@ -37,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
+@MainActor
 struct ReqletCommands: Commands {
     @Bindable var store: AppStore
     @AppStorage(SettingsKey.appearance) private var appearance = AppearanceSetting.system

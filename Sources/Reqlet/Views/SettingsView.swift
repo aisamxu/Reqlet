@@ -21,6 +21,7 @@ enum AppearanceSetting: String, CaseIterable, Identifiable {
     }
 
     /// Applied app-wide, so AppKit views (code editor, popovers, menus, Settings) follow too.
+    @MainActor
     func apply() {
         NSApp.appearance = switch self {
         case .system: nil

@@ -1,5 +1,3 @@
-import Foundation
-
 /// Decides which header values are secrets (API keys, tokens, cookies) that the UI hides by default.
 public enum SensitiveHeaders {
     private static let exactNames: Set<String> = ["authorization", "proxyauthorization", "cookie", "setcookie"]

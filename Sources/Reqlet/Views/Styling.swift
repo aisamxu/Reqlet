@@ -19,6 +19,8 @@ enum Theme {
     /// 侧边栏搜索框 / 紧凑按钮底色。
     static let searchField = Color(nsColor: dynamic(light: 0xEFEDE9, dark: 0x2E2E2E))
     static let success = Color(nsColor: dynamic(light: 0x007F31, dark: 0x4CC38A))
+    /// 标签页有未保存改动时的提示色（琥珀色，和 POST 的黄色区分开）。
+    static let unsaved = Color(nsColor: dynamic(light: 0xB45309, dark: 0xFBBF24))
 
     // HTTP methods
     static let get = Color(nsColor: dynamic(light: 0x007F31, dark: 0x4CC38A))
@@ -68,6 +70,27 @@ enum Theme {
             alpha: 1
         )
     }
+}
+
+/// 统一圆角、间距和控件高度，避免每个视图各写一套硬编码。
+enum Metrics {
+    // 圆角
+    static let radiusField: CGFloat = 8
+
+    // 控件高度
+    static let searchHeight: CGFloat = 26
+    static let sectionHeaderHeight: CGFloat = 42
+
+    // 间距
+    static let spacingXS: CGFloat = 4
+    static let spacingS: CGFloat = 6
+    static let spacingM: CGFloat = 8
+    static let spacingL: CGFloat = 10
+    static let spacingXL: CGFloat = 12
+    static let contentPadding: CGFloat = 14
+
+    /// 自定义分栏手柄的命中宽度（视觉上仍是一条细线）。
+    static let splitHandle: CGFloat = 8
 }
 
 extension HTTPMethod {
@@ -165,12 +188,26 @@ extension CollectionColor {
 /// The folder mark for a collection: its color, or secondary when it has none.
 struct CollectionMark: View {
     let color: CollectionColor?
+    /// 展开时用实心文件夹，收起时用描边文件夹，状态一眼可辨。
+    var isOpen = true
     var size: CGFloat = 10
 
     var body: some View {
-        Image(systemName: "folder.fill")
+        Image(systemName: isOpen ? "folder.fill" : "folder")
             .font(.system(size: size))
             .foregroundStyle(color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.secondary))
             .accessibilityHidden(true)
+    }
+}
+
+/// 无背景图标按钮的按压反馈：按下时轻微缩小并变淡，松开恢复。
+struct PressFeedbackButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
+            .scaleEffect(configuration.isPressed ? 0.86 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

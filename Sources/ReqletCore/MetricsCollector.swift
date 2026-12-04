@@ -1,6 +1,6 @@
 import Foundation
+import os
 import Security
-import Synchronization
 
 /// How cookies follow redirects: cookies set by each hop join the jar's, and the request's
 /// own cookies only go to the host they were written for.
@@ -27,7 +27,8 @@ final class MetricsCollector: NSObject, URLSessionTaskDelegate, Sendable {
         var receivedCookies: [StoredCookie] = []
     }
 
-    private let state = Mutex(State())
+    // os_unfair_lock 包装器在 macOS 13+ 可用；Mutex 需要 macOS 15，会挡住 14 部署目标。
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
     private let cookies: RedirectCookies
 
     init(cookies: RedirectCookies = RedirectCookies(requestCookies: [])) {
@@ -35,7 +36,7 @@ final class MetricsCollector: NSObject, URLSessionTaskDelegate, Sendable {
     }
 
     /// Cookies set by redirect responses (the final response's are read separately).
-    var receivedCookies: [StoredCookie] { state.withLock { $0.receivedCookies } }
+    var receivedCookies: [StoredCookie] { state.withLockUnchecked { $0.receivedCookies } }
 
     func urlSession(
         _ session: URLSession,
@@ -43,7 +44,7 @@ final class MetricsCollector: NSObject, URLSessionTaskDelegate, Sendable {
         willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
-        let received = state.withLock { state in
+        let received = state.withLockUnchecked { state in
             state.receivedCookies += StoredCookie.fromResponse(response)
             return state.receivedCookies
         }
@@ -56,7 +57,7 @@ final class MetricsCollector: NSObject, URLSessionTaskDelegate, Sendable {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-        state.withLock { $0.metrics = metrics }
+        state.withLockUnchecked { $0.metrics = metrics }
     }
 
     func urlSession(
@@ -67,13 +68,13 @@ final class MetricsCollector: NSObject, URLSessionTaskDelegate, Sendable {
         if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
            let trust = challenge.protectionSpace.serverTrust {
             let summary = Self.certificateSummary(from: trust)
-            state.withLock { $0.certificate = summary }
+            state.withLockUnchecked { $0.certificate = summary }
         }
         return (.performDefaultHandling, nil)
     }
 
     func makeMetrics() -> ResponseMetrics? {
-        let (taskMetrics, certificate) = state.withLock { ($0.metrics, $0.certificate) }
+        let (taskMetrics, certificate) = state.withLockUnchecked { ($0.metrics, $0.certificate) }
         guard let taskMetrics else { return nil }
         // Ignore cache lookups etc.; the last network transaction is the final response.
         let transactions = taskMetrics.transactionMetrics.filter { $0.resourceFetchType == .networkLoad }

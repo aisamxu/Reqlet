@@ -10,7 +10,10 @@ struct RequestWorkspace: View {
     @Bindable var tab: RequestTab
     let store: AppStore
     @State private var section: RequestSection
-    @AppStorage("workspaceLayout") private var layout = WorkspaceLayout.vertical
+    @AppStorage(WorkspaceLayout.storageKey) private var layout = WorkspaceLayout.defaultLayout
+    // 横、纵布局各记一份分割比例，切换时互不覆盖。
+    @AppStorage("workspaceSplitRatio.horizontal") private var horizontalRatio = 0.5
+    @AppStorage("workspaceSplitRatio.vertical") private var verticalRatio = 0.45
 
     init(tab: RequestTab, store: AppStore) {
         self.tab = tab
@@ -31,60 +34,58 @@ struct RequestWorkspace: View {
     }
 
     var body: some View {
-        Group {
-            switch layout {
-            case .vertical:
-                VSplitView {
-                    editorPane
-                        .frame(minHeight: 200, idealHeight: 300)
-                    ResponsePanel(tab: tab)
-                        .frame(minHeight: 200)
-                }
-            case .horizontal:
-                HSplitView {
-                    editorPane
-                        .frame(minWidth: 380, idealWidth: 520)
-                    ResponsePanel(tab: tab)
-                        .frame(minWidth: 380)
-                }
+        VStack(spacing: 0) {
+            // URL 栏放在分栏外：切换横/纵布局时始终通栏，也不会被重建。
+            URLBar(tab: tab, store: store)
+                .padding(.horizontal, Metrics.contentPadding)
+                .padding(.top, Metrics.spacingXL)
+
+            if !tab.unresolvedVariables.isEmpty {
+                warningBanner
+                    .padding(.horizontal, Metrics.contentPadding)
+                    .padding(.top, Metrics.spacingS)
             }
+
+            ResizableSplit(
+                axis: layout == .horizontal ? .horizontal : .vertical,
+                ratio: splitRatio,
+                minFirst: layout == .horizontal ? 380 : 180,
+                minSecond: layout == .horizontal ? 300 : 200
+            ) {
+                editorPane
+            } second: {
+                ResponsePanel(tab: tab)
+            }
+            .padding(.top, Metrics.spacingM)
         }
         // Persisting is a side effect of editing, so it can't be a computed value.
         .onChange(of: tab.spec) { store.scheduleTabsSave() }
     }
 
+    private var splitRatio: Binding<Double> {
+        layout == .horizontal
+            ? Binding(get: { horizontalRatio }, set: { horizontalRatio = $0 })
+            : Binding(get: { verticalRatio }, set: { verticalRatio = $0 })
+    }
+
+    private var warningBanner: some View {
+        // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
+        HStack(spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10))
+            Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.orange)
+        .help("Define these names in the active environment, or they are sent as written.")
+    }
+
     private var editorPane: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            URLBar(tab: tab, store: store)
-            if !tab.unresolvedVariables.isEmpty {
-                // 不阻塞发送：变量原样保留，请求可能仍然有效（例如服务端自己处理占位符）。
-                HStack(spacing: 5) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10))
-                    Text("Undefined environment variable\(tab.unresolvedVariables.count == 1 ? "" : "s"): \(tab.unresolvedVariables.map { "{{\($0)}}" }.joined(separator: ", "))")
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 0)
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 4)
-                .help("Define these names in the active environment, or they are sent as written.")
-            }
-            HStack(spacing: 8) {
-                TabSwitcher(
-                    selection: $section,
-                    items: RequestSection.allCases.map { TabSwitcher.Item(value: $0, title: label(for: $0)) }
-                )
-                .accessibilityLabel("Request section")
-
-                Spacer(minLength: 4)
-
-                BodyKindMenu(kind: $tab.spec.bodyKind) {
-                    section = .body
-                }
-            }
-
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader
             Group {
                 switch section {
                 case .params:
@@ -105,16 +106,90 @@ struct RequestWorkspace: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(14)
+        .padding(.horizontal, Metrics.contentPadding)
+        .padding(.bottom, Metrics.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.content)
     }
 
-    private func label(for item: RequestSection) -> String {
+    /// 分区切换行固定 42pt 高，和响应头部对齐；窄宽度下自动折成两行。
+    private var sectionHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Metrics.spacingM) {
+                sectionSwitcher
+                Spacer(minLength: Metrics.spacingXS)
+                bodyActions
+            }
+            VStack(alignment: .leading, spacing: Metrics.spacingS) {
+                sectionSwitcher
+                HStack {
+                    Spacer(minLength: 0)
+                    bodyActions
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Metrics.sectionHeaderHeight)
+    }
+
+    private var sectionSwitcher: some View {
+        TabSwitcher(
+            selection: $section,
+            items: RequestSection.allCases.map {
+                TabSwitcher.Item(
+                    value: $0,
+                    title: title(for: $0),
+                    showsDot: showsDot(for: $0)
+                )
+            }
+        )
+        .accessibilityLabel("Request section")
+    }
+
+    /// Body 格式菜单和 JSON 美化按钮；美化只在 JSON 格式下出现。
+    private var bodyActions: some View {
+        HStack(spacing: Metrics.spacingS) {
+            bodyKindMenu
+            if tab.spec.bodyKind == .json {
+                beautifyButton
+            }
+        }
+    }
+
+    private var bodyKindMenu: some View {
+        BodyKindMenu(kind: $tab.spec.bodyKind) {
+            section = .body
+        }
+    }
+
+    /// 美化按钮放在格式菜单右侧，不再浮在文本编辑器上，避免 I-beam 光标盖住按钮。
+    private var beautifyButton: some View {
+        Button {
+            if let pretty = JSONFormatter.prettyPrinted(tab.spec.bodyText) {
+                tab.spec.bodyText = pretty
+            }
+        } label: {
+            Image(systemName: "wand.and.stars")
+                .font(.system(size: 14))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFeedbackButtonStyle())
+        .disabled(jsonIsInvalid || tab.spec.bodyText.isEmpty)
+        .tooltip(jsonIsInvalid ? "Fix the JSON before formatting it" : "Beautify JSON")
+        .accessibilityLabel("Beautify JSON")
+    }
+
+    private var jsonIsInvalid: Bool {
+        tab.spec.bodyKind == .json
+            && !tab.spec.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !JSONFormatter.isValid(tab.spec.bodyText)
+    }
+
+    private func title(for item: RequestSection) -> String {
         switch item {
         case .params:
-            let count = tab.spec.params.filter { $0.isEnabled && !$0.key.isEmpty }.count
-            return count > 0 ? "Params (\(count))" : "Params"
+            // 数量改用圆点提示，标签保持固定宽度。
+            return "Params"
         case .headers:
             let count = tab.spec.enabledHeaders.count
             return count > 0 ? "Headers (\(count))" : "Headers"
@@ -126,6 +201,39 @@ struct RequestWorkspace: View {
             return "Body"
         }
     }
+
+    /// Params / Body 有内容时显示小圆点，让用户不用点进去就知道哪里有内容。
+    private func showsDot(for item: RequestSection) -> Bool {
+        switch item {
+        case .params:
+            return tab.spec.params.contains {
+                $0.isEnabled && !$0.key.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        case .body:
+            return bodyHasContent
+        case .headers, .cookies:
+            return false
+        }
+    }
+
+    private var bodyHasContent: Bool {
+        switch tab.spec.bodyKind {
+        case .none:
+            return false
+        case .json, .xml, .text, .sparql:
+            return !tab.spec.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .form:
+            return tab.spec.formFields.contains {
+                $0.isEnabled && !$0.key.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        case .multipart:
+            return tab.spec.multipartFields.contains {
+                $0.isEnabled && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        case .file:
+            return !tab.spec.bodyFilePath.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+    }
 }
 
 private struct URLBar: View {
@@ -133,6 +241,7 @@ private struct URLBar: View {
     let store: AppStore
     @State private var isURLFocused = false
     @State private var didCopy = false
+    @State private var isSendHovering = false
 
     private var isURLEmpty: Bool { tab.spec.url.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -215,10 +324,51 @@ private struct URLBar: View {
                     .frame(height: 22)
                     .accessibilityLabel("URL")
                 }
-                .padding(.trailing, 10)
+                .padding(.trailing, 8)
+
+                // 复制 cURL 与保存收进 URL 胶囊最右侧；留出 6pt 间距避免误触。
+                HStack(spacing: 6) {
+                    Button {
+                        store.copyAsCurl(tab.spec)
+                        didCopy = true
+                    } label: {
+                        Image(systemName: didCopy ? "checkmark" : "terminal")
+                            .contentTransition(.symbolEffect(.replace))
+                            .font(.system(size: 12))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isURLEmpty)
+                    .tooltip(didCopy ? "Copied as cURL ✓" : "Copy as cURL (⇧⌘C)")
+                    .accessibilityLabel(didCopy ? "Copied as cURL" : "Copy as cURL")
+                    // Reverts the checkmark; cancelled automatically if the view goes away.
+                    .task(id: didCopy) {
+                        guard didCopy else { return }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        didCopy = false
+                    }
+
+                    Button {
+                        store.saveSelected()
+                    } label: {
+                        // 托盘字形比终端图标高约 1.5pt，上移一点让两者视觉底边对齐。
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(.system(size: 12))
+                            .offset(y: -1.5)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isURLEmpty || (tab.savedRequestID != nil && !tab.hasUnsavedChanges))
+                    .tooltip(saveTooltip)
+                    .accessibilityLabel("Save request")
+                }
+                .padding(.trailing, 8)
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
             .background(Capsule().fill(Color(nsColor: .textBackgroundColor)))
             .overlay(
                 Capsule().strokeBorder(isURLFocused ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: 1)
@@ -236,47 +386,34 @@ private struct URLBar: View {
                     .controlSize(.large)
                     .tooltip("Cancel request (⌘.)")
             } else {
+                // 浅色 tint 胶囊：浅色外观下发丝蓝色底比实心蓝更贴合整体色调。
                 Button {
                     store.send(tab)
                 } label: {
-                    Label("Send", systemImage: "paperplane.fill")
-                        .frame(minWidth: 60)
+                    HStack(spacing: 5) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Send")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Color.accentColor.opacity(isURLEmpty ? 0.45 : 1))
+                    .padding(.horizontal, 14)
+                    .frame(height: 30)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.accentColor.opacity(isURLEmpty ? 0.06 : (isSendHovering ? 0.2 : 0.12)))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(isURLEmpty ? 0.12 : 0.28))
+                    )
+                    .contentShape(Capsule(style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(.plain)
+                .onHover { isSendHovering = $0 }
                 .disabled(isURLEmpty)
                 .tooltip(isURLEmpty ? "Enter a URL to send" : "Send request (⌘↩)")
             }
-
-            Button {
-                store.copyAsCurl(tab.spec)
-                didCopy = true
-            } label: {
-                Image(systemName: didCopy ? "checkmark" : "terminal")
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 20)
-            }
-            .controlSize(.large)
-            .disabled(isURLEmpty)
-            .tooltip(didCopy ? "Copied as cURL ✓" : "Copy as cURL (⇧⌘C)")
-            .accessibilityLabel(didCopy ? "Copied as cURL" : "Copy as cURL")
-            // Reverts the checkmark; cancelled automatically if the view goes away.
-            .task(id: didCopy) {
-                guard didCopy else { return }
-                try? await Task.sleep(for: .seconds(1.5))
-                didCopy = false
-            }
-
-            Button {
-                store.saveSelected()
-            } label: {
-                Image(systemName: "tray.and.arrow.down")
-                    .frame(width: 20)
-            }
-            .controlSize(.large)
-            .disabled(isURLEmpty || (tab.savedRequestID != nil && !tab.hasUnsavedChanges))
-            .tooltip(saveTooltip)
-            .accessibilityLabel("Save request")
         }
     }
 }

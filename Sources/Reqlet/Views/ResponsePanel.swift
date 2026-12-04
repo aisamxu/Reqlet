@@ -129,7 +129,6 @@ struct ResponsePanel: View {
         let results = tab.response.map(searchResults(for:)) ?? SearchResults()
         VStack(spacing: 0) {
             header
-            Divider()
             if isSearching, section != .cookies, tab.response != nil, !tab.isLoading {
                 searchBar(results)
                 Divider()
@@ -226,69 +225,90 @@ struct ResponsePanel: View {
         return "\((currentIndex(results) ?? 0) + 1) of \(count)\(limitNote)"
     }
 
-    /// 宽窗口用单行；窄窗口（尤其是横向布局）自动换成两行，避免状态/时间/大小被压缩。
+    /// 头部始终展示状态：无响应、发送中、失败也各有一枚徽章。
+    /// 宽窗口单行；窄窗口（尤其是横向布局）自动换成两行，避免状态/时间/大小被压缩。
     private var header: some View {
-        Group {
-            if let response = tab.response, !tab.isLoading {
-                ViewThatFits(in: .horizontal) {
-                    wideHeader(response)
-                    compactHeader(response)
-                }
-            } else {
-                HStack {
-                    Text("Response").font(.headline)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 42)
-            }
+        ViewThatFits(in: .horizontal) {
+            wideHeader
+            compactHeader
         }
+        .frame(maxWidth: .infinity, minHeight: Metrics.sectionHeaderHeight)
     }
 
-    private func wideHeader(_ response: HTTPResponse) -> some View {
+    private var infoBar: some View {
+        ResponseInfoBar(
+            response: tab.response,
+            isLoading: tab.isLoading,
+            errorMessage: tab.errorMessage
+        )
+        .fixedSize()
+    }
+
+    private var wideHeader: some View {
         HStack(spacing: 12) {
             Text("Response").font(.headline)
-            sectionSwitcher(response)
+            sectionSwitcher
             Spacer(minLength: 10)
-            ResponseInfoBar(response: response)
-                .fixedSize()
-            formatAndMode(response)
-            actionButtons(response)
+            infoBar
+            if let response = tab.response, !tab.isLoading {
+                formatAndMode(response)
+            }
+            actionButtons
         }
         .padding(.horizontal, 14)
-        .frame(height: 42)
+        .frame(height: Metrics.sectionHeaderHeight)
     }
 
-    private func compactHeader(_ response: HTTPResponse) -> some View {
+    private var compactHeader: some View {
         VStack(spacing: 4) {
             HStack(spacing: 10) {
-                Text("Response").font(.headline)
-                sectionSwitcher(response)
+                // 窄布局下省掉 "Response" 标题，把宽度留给状态徽章和视图模式。
+                sectionSwitcher
                 Spacer(minLength: 8)
-                actionButtons(response)
+                actionButtons
             }
-            HStack(spacing: 12) {
-                ResponseInfoBar(response: response)
-                    .fixedSize()
-                Spacer(minLength: 8)
-                formatAndMode(response)
+            // 状态徽章和视图模式一行放不下时（例如 500 的原因短语很长），
+            // 让格式/视图模式单独占第三行，避免右侧被窗口边缘裁掉。
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    infoBar
+                    Spacer(minLength: 8)
+                    if let response = tab.response, !tab.isLoading {
+                        formatAndMode(response)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    infoBar
+                    HStack {
+                        Spacer(minLength: 0)
+                        if let response = tab.response, !tab.isLoading {
+                            formatAndMode(response)
+                        }
+                    }
+                }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
     }
 
-    private func sectionSwitcher(_ response: HTTPResponse) -> some View {
+    private var sectionSwitcher: some View {
         TabSwitcher(selection: $section, items: [
             .init(value: ResponseSection.body, title: "Body"),
-            .init(value: ResponseSection.headers, title: "Headers (\(response.headers.count))"),
-            .init(
-                value: ResponseSection.cookies,
-                title: response.receivedCookies.isEmpty ? "Cookies" : "Cookies (\(response.receivedCookies.count))",
-                help: "Cookies the response set"
-            ),
+            .init(value: ResponseSection.headers, title: headersTitle),
+            .init(value: ResponseSection.cookies, title: cookiesTitle, help: "Cookies the response set"),
         ])
         .accessibilityLabel("Response section")
+    }
+
+    private var headersTitle: String {
+        guard let response = tab.response else { return "Headers" }
+        return "Headers (\(response.headers.count))"
+    }
+
+    private var cookiesTitle: String {
+        guard let response = tab.response, !response.receivedCookies.isEmpty else { return "Cookies" }
+        return "Cookies (\(response.receivedCookies.count))"
     }
 
     /// Body 控件在 Headers / Cookies 分区保持原位但禁用，避免头部跳动。
@@ -311,7 +331,8 @@ struct ResponsePanel: View {
         }
     }
 
-    private func actionButtons(_ response: HTTPResponse) -> some View {
+    /// 无响应时按钮保留在原位但禁用，避免头部跳动。
+    private var actionButtons: some View {
         HStack(spacing: 8) {
             Button {
                 if isSearching { closeSearch() } else { openSearch() }
@@ -319,10 +340,11 @@ struct ResponsePanel: View {
                 Image(systemName: "magnifyingglass")
             }
             .buttonStyle(.borderless)
-            .disabled(section == .cookies)
+            .disabled(tab.response == nil || section == .cookies)
             .tooltip(isSearching ? "Close search" : "Find in response (⌘F)")
             .accessibilityLabel(isSearching ? "Close search" : "Find in response")
             Button {
+                guard let response = tab.response else { return }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(displayText(for: response) ?? "", forType: .string)
             } label: {
@@ -331,8 +353,9 @@ struct ResponsePanel: View {
             .buttonStyle(.borderless)
             .tooltip("Copy response body")
             .accessibilityLabel("Copy response body")
-            .disabled(response.text == nil)
+            .disabled(tab.response?.text == nil)
             Button {
+                guard let response = tab.response else { return }
                 save(response)
             } label: {
                 Image(systemName: "square.and.arrow.down")
@@ -340,7 +363,7 @@ struct ResponsePanel: View {
             .buttonStyle(.borderless)
             .tooltip("Save response body to a file")
             .accessibilityLabel("Save response body")
-            .disabled(response.text == nil)
+            .disabled(tab.response?.text == nil)
         }
     }
 
