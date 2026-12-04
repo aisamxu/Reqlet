@@ -11,7 +11,7 @@ struct ContentView: View {
             Sidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
                 // 侧边栏显示时隐藏系统自带的开关：用户可以直接拖分隔条收起，
-                // 收起后由工具栏里的自定义 Show Sidebar 按钮恢复。
+                // 收起后由自定义顶部栏里的 Show Sidebar 按钮恢复。
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
@@ -25,19 +25,6 @@ struct ContentView: View {
                 }
             }
             .background(Theme.content)
-            // 侧栏折叠、布局切换、环境贴在右上角；品牌由 WindowBrandOverlay 居中绘制。
-            .toolbar {
-                // macOS 15 的 NavigationSplitView 在没有 principal 项时，会把
-                // primaryAction 项挤到详情区最左侧；留一个透明占位保持右侧布局。
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1)
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    SidebarToggleButton(columnVisibility: $columnVisibility)
-                    LayoutToggle()
-                    EnvironmentMenu(store: store)
-                }
-            }
             // 关闭确认挂在 detail 上，和下方“清空历史”的确认对话框分开，避免两个
             // confirmationDialog 同时修饰同一个视图。
             .confirmationDialog(
@@ -57,14 +44,23 @@ struct ContentView: View {
                 Text("This request has changes that haven't been saved to a collection.")
             }
         }
-        // 原生标题栏/工具栏与内容区同为白色，不再显示系统材质。
-        .toolbarBackground(Theme.chrome, for: .windowToolbar)
-        // 品牌按整个窗口居中，而不是跟随详情列。
-        .background(WindowBrandOverlay())
+        // 自绘顶部栏：品牌居中、右侧三个工具，高度比系统紧凑工具栏略矮。
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                WindowTopBar(store: store, columnVisibility: $columnVisibility)
+                Rectangle()
+                    .fill(Theme.separator)
+                    .frame(height: 1)
+            }
+        }
+        // 内容顶到窗口最上沿，红绿灯和自绘栏在同一行。
+        .ignoresSafeArea(.container, edges: .top)
+        .background(WindowChromeConfigurator())
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(text: toast.text)
-                    .padding(.top, 10)
+                    // 下移到自绘顶部栏下方，避免盖住品牌和工具按钮。
+                    .padding(.top, 43)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -102,6 +98,106 @@ struct ContentView: View {
             else { return event }
             store.importCurl(text)
             return nil
+        }
+    }
+}
+
+/// 自绘顶部栏：品牌按窗口居中，右侧是侧栏/布局/环境三个工具。
+/// 空白区域可以拖动窗口，双击缩放。
+private struct WindowTopBar: View {
+    @Bindable var store: AppStore
+    @Binding var columnVisibility: NavigationSplitViewVisibility
+
+    var body: some View {
+        ZStack {
+            // 拖拽层铺满整条栏，按钮在上层，不影响点击。
+            WindowDragArea()
+
+            TopBarBrand()
+                .allowsHitTesting(false)
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                SidebarToggleButton(columnVisibility: $columnVisibility)
+                LayoutToggle()
+                EnvironmentMenu(store: store)
+                    .fixedSize()
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 4)
+        }
+        .frame(height: 32)
+        .background(Theme.chrome)
+    }
+}
+
+/// 顶部栏里的品牌：应用图标 + 名称。
+private struct TopBarBrand: View {
+    private static let logo: NSImage? = {
+        if let url = Bundle.module.url(forResource: "Logo", withExtension: "png"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage
+    }()
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let logo = Self.logo {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 17, height: 17)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+            Text("Reqlet")
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 标题栏空白区域的拖拽表面。
+private struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class DragView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                window.zoom(nil)
+            } else {
+                window.performDrag(with: event)
+            }
+        }
+    }
+}
+
+/// 让 SwiftUI 内容真正铺进标题栏，同时保留一个空工具栏以保住红绿灯。
+private struct WindowChromeConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { configure(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        configure(nsView.window)
+    }
+
+    private func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        // 内容延伸到标题栏下面；标题栏透明后由自绘顶部栏负责背景。
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        // 空工具栏是红绿灯的宿主：完全去掉工具栏会把窗口按钮一起隐藏。
+        if window.toolbar == nil {
+            let toolbar = NSToolbar(identifier: "ReqletChrome")
+            toolbar.displayMode = .iconOnly
+            window.toolbar = toolbar
         }
     }
 }
@@ -201,9 +297,6 @@ struct EnvironmentMenu: View {
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 7)
             .frame(height: 22)
@@ -211,7 +304,7 @@ struct EnvironmentMenu: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .menuIndicator(.visible)
         .help("Active environment: \(store.activeEnvironmentName)")
         .accessibilityLabel("Environment: \(store.activeEnvironmentName)")
         .onChange(of: store.environments) {
@@ -266,7 +359,10 @@ struct TabBar: View {
                             .accessibilityAction(.default) { store.newTab() }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    // 顶部自绘栏下面还残留约 5pt 的窗口安全区，
+                    // 上下边距取 4/8，让标签在“顶部线到标签栏底线”之间视觉居中。
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
                 .onChange(of: store.selectedTabID) { _, id in
                     withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
@@ -314,7 +410,7 @@ private struct TabScrollHost<Content: View>: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSHostingView<Content>, context: Context) -> CGSize? {
-        // 宽度跟随父容器，高度固定为标签栏自然高度（6 + 25 + 6）。
+        // 宽度跟随父容器，高度固定为标签栏自然高度（4 + 25 + 8）。
         CGSize(width: proposal.width ?? 320, height: 37)
     }
 }
@@ -337,7 +433,8 @@ private struct TabChip: View {
         return lines.joined(separator: "\n")
     }
 
-    private var showsCloseButton: Bool { isHovering || isSelected }
+    // 选中标签也默认隐藏关闭按钮，只有鼠标悬停时才出现。
+    private var showsCloseButton: Bool { isHovering }
 
     /// 未保存改动优先用琥珀色，其次才是集合颜色；两者都没有时留一个透明槽位。
     private var statusDotColor: Color? {

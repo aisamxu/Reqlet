@@ -22,8 +22,8 @@ struct CodeTextView: NSViewRepresentable {
     /// Matches to highlight, and which one is current (scrolled into view).
     var searchRanges: [NSRange] = []
     var currentSearchIndex: Int?
-    /// 请求体编辑器显示行号；响应区保持无行号。
-    var showsLineNumbers: Bool = false
+    /// 额外行距（点）。请求体编辑器用它和响应预览的行高保持一致。
+    var lineSpacing: CGFloat = 0
 
     static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     /// Above this size, skip highlighting to keep the UI responsive.
@@ -73,9 +73,6 @@ struct CodeTextView: NSViewRepresentable {
         textView.isIncrementalSearchingEnabled = isEditable
         textView.setAccessibilityLabel(isEditable ? "Request body" : "Response body")
 
-        if showsLineNumbers {
-            installLineNumberRuler(in: scrollView, textView: textView)
-        }
         context.coordinator.apply(text, language: language, to: textView)
         context.coordinator.applySearch(searchRanges, current: currentSearchIndex, to: textView)
         return scrollView
@@ -84,13 +81,6 @@ struct CodeTextView: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        if showsLineNumbers, !(scrollView.verticalRulerView is LineNumberRulerView) {
-            installLineNumberRuler(in: scrollView, textView: textView)
-        } else if !showsLineNumbers, scrollView.verticalRulerView is LineNumberRulerView {
-            scrollView.rulersVisible = false
-            scrollView.verticalRulerView = nil
-            scrollView.hasVerticalRuler = false
-        }
         textView.isEditable = isEditable
         if let pairing = textView as? PairingTextView {
             // 只有可编辑的 JSON 请求体才做括号/引号自动配对。
@@ -102,13 +92,6 @@ struct CodeTextView: NSViewRepresentable {
         } else if context.coordinator.searchRanges != searchRanges || context.coordinator.currentSearchIndex != currentSearchIndex {
             context.coordinator.applySearch(searchRanges, current: currentSearchIndex, to: textView)
         }
-    }
-
-    private func installLineNumberRuler(in scrollView: NSScrollView, textView: NSTextView) {
-        scrollView.hasVerticalRuler = true
-        scrollView.hasHorizontalRuler = false
-        scrollView.rulersVisible = true
-        scrollView.verticalRulerView = LineNumberRulerView(scrollView: scrollView, textView: textView)
     }
 
     @MainActor
@@ -126,8 +109,6 @@ struct CodeTextView: NSViewRepresentable {
         func apply(_ text: String, language: CodeLanguage, to textView: NSTextView) {
             self.language = language
             textView.string = text
-            // 程序化替换正文不会触发行号标尺的通知，显式让它重建行首索引。
-            (textView.enclosingScrollView?.verticalRulerView as? LineNumberRulerView)?.invalidateLineNumbers()
             highlight(textView)
         }
 
@@ -159,8 +140,15 @@ struct CodeTextView: NSViewRepresentable {
         private func highlight(_ textView: NSTextView) {
             guard let storage = textView.textStorage else { return }
             let full = NSRange(location: 0, length: storage.length)
+            // 段落样式必须跟随正文一起重设，否则每次高亮都会把行距清掉。
+            let paragraphStyle = NSMutableParagraphStyle()
+            paragraphStyle.lineSpacing = parent.lineSpacing
             storage.beginEditing()
-            storage.setAttributes([.font: CodeTextView.font, .foregroundColor: NSColor.textColor], range: full)
+            storage.setAttributes([
+                .font: CodeTextView.font,
+                .foregroundColor: NSColor.textColor,
+                .paragraphStyle: paragraphStyle,
+            ], range: full)
             if storage.length <= CodeTextView.highlightLimit {
                 let tokens: [SyntaxToken] = switch language {
                 case .json: JSONHighlighter.tokens(in: storage.string)
@@ -172,7 +160,12 @@ struct CodeTextView: NSViewRepresentable {
                 }
             }
             storage.endEditing()
-            textView.typingAttributes = [.font: CodeTextView.font, .foregroundColor: NSColor.textColor]
+            textView.defaultParagraphStyle = paragraphStyle
+            textView.typingAttributes = [
+                .font: CodeTextView.font,
+                .foregroundColor: NSColor.textColor,
+                .paragraphStyle: paragraphStyle,
+            ]
         }
 
         private static func color(for kind: SyntaxKind) -> NSColor {

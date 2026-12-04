@@ -129,7 +129,6 @@ struct ResponsePanel: View {
         let results = tab.response.map(searchResults(for:)) ?? SearchResults()
         VStack(spacing: 0) {
             header
-            Divider()
             if isSearching, section != .cookies, tab.response != nil, !tab.isLoading {
                 searchBar(results)
                 Divider()

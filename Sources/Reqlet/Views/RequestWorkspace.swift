@@ -118,13 +118,13 @@ struct RequestWorkspace: View {
             HStack(spacing: Metrics.spacingM) {
                 sectionSwitcher
                 Spacer(minLength: Metrics.spacingXS)
-                bodyKindMenu
+                bodyActions
             }
             VStack(alignment: .leading, spacing: Metrics.spacingS) {
                 sectionSwitcher
                 HStack {
                     Spacer(minLength: 0)
-                    bodyKindMenu
+                    bodyActions
                 }
             }
         }
@@ -145,10 +145,44 @@ struct RequestWorkspace: View {
         .accessibilityLabel("Request section")
     }
 
+    /// Body 格式菜单和 JSON 美化按钮；美化只在 JSON 格式下出现。
+    private var bodyActions: some View {
+        HStack(spacing: Metrics.spacingS) {
+            bodyKindMenu
+            if tab.spec.bodyKind == .json {
+                beautifyButton
+            }
+        }
+    }
+
     private var bodyKindMenu: some View {
         BodyKindMenu(kind: $tab.spec.bodyKind) {
             section = .body
         }
+    }
+
+    /// 美化按钮放在格式菜单右侧，不再浮在文本编辑器上，避免 I-beam 光标盖住按钮。
+    private var beautifyButton: some View {
+        Button {
+            if let pretty = JSONFormatter.prettyPrinted(tab.spec.bodyText) {
+                tab.spec.bodyText = pretty
+            }
+        } label: {
+            Image(systemName: "wand.and.stars")
+                .font(.system(size: 14))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFeedbackButtonStyle())
+        .disabled(jsonIsInvalid || tab.spec.bodyText.isEmpty)
+        .tooltip(jsonIsInvalid ? "Fix the JSON before formatting it" : "Beautify JSON")
+        .accessibilityLabel("Beautify JSON")
+    }
+
+    private var jsonIsInvalid: Bool {
+        tab.spec.bodyKind == .json
+            && !tab.spec.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !JSONFormatter.isValid(tab.spec.bodyText)
     }
 
     private func title(for item: RequestSection) -> String {

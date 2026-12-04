@@ -162,6 +162,60 @@ private struct KeyValueRow: View {
         }
     }
 
+    /// 建议列表可见时（字段聚焦且已有候选），Tab 应与 Enter 行为一致。
+    /// Key 字段没有输入时候选为空，系统面板不会出现，也就不会拦截 Tab。
+    private var hasVisibleSuggestionList: Bool {
+        if keyIsFocused { return !keySuggestions.isEmpty }
+        if valueIsFocused { return !item.value.isEmpty && !valueSuggestions.isEmpty }
+        return false
+    }
+
+    /// 用户是否用上下键在建议列表里移动过高亮项。
+    /// 面板刚出现时没有任何高亮，此时系统会忽略 Return（Tab 看起来“没反应”）；
+    /// 先补一次 Down 选中第一项，再发 Return，和手动按 ↓ 后按 Enter 完全一致。
+    @State private var movedSuggestionHighlight = false
+
+    private func handleTabKey(_ event: NSEvent) -> NSEvent? {
+        // 上下键交给系统面板移动高亮，并记录下来。
+        if hasVisibleSuggestionList, event.keyCode == 125 || event.keyCode == 126 {
+            movedSuggestionHighlight = true
+            return event
+        }
+        guard event.keyCode == 48, // Tab
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+              hasVisibleSuggestionList
+        else {
+            // 输入字符会让面板重新过滤，高亮回到初始状态。
+            if event.keyCode != 48 { movedSuggestionHighlight = false }
+            return event
+        }
+
+        if !movedSuggestionHighlight {
+            postKeyEvent(keyCode: 125, characters: "\u{F701}", from: event) // Down
+        }
+        postKeyEvent(keyCode: 36, characters: "\r", from: event) // Return
+        return nil
+    }
+
+    /// 按顺序投递合成按键：atStart 为 false，保证先 Down 后 Return 被处理。
+    private func postKeyEvent(keyCode: UInt16, characters: String, from event: NSEvent) {
+        let keyEvent = NSEvent.keyEvent(
+            with: .keyDown,
+            location: event.locationInWindow,
+            modifierFlags: [],
+            timestamp: event.timestamp,
+            windowNumber: event.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
+        )
+        if let keyEvent {
+            NSApp.postEvent(keyEvent, atStart: false)
+        }
+    }
+
     var body: some View {
         KeyValueEditor.columns(
             checkbox: Group {
@@ -213,6 +267,7 @@ private struct KeyValueRow: View {
         // The whole row counts for hover, including the (transparent, so otherwise ignored) trash column.
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
+        .onLocalEvent(matching: .keyDown, perform: handleTabKey)
     }
 }
 
@@ -244,14 +299,17 @@ struct BodyEditor: View {
                     text: $spec.bodyText,
                     isEditable: true,
                     language: spec.bodyKind == .json ? .json : (spec.bodyKind == .xml ? .markup : .plain),
-                    showsLineNumbers: true
+                    // 比响应区正文略松一点行距，和 JSON 预览树的行高对齐。
+                    lineSpacing: 3
                 )
                 // 去掉外框，只保留圆角裁剪，让编辑区与周围画布连成一体。
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                // JSON 的校验与格式化浮在编辑器右上角，不再单独占一行。
+                // JSON 校验失败时在编辑器右上角提示；美化按钮已放到格式菜单右侧。
                 .overlay(alignment: .topTrailing) {
-                    if spec.bodyKind == .json {
-                        jsonControls
+                    if jsonIsInvalid {
+                        Label("Invalid JSON", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
                             .padding(8)
                     }
                 }
@@ -264,33 +322,6 @@ struct BodyEditor: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private var jsonControls: some View {
-        HStack(spacing: 8) {
-            if jsonIsInvalid {
-                Label("Invalid JSON", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-            }
-            // 魔棒图标替代文字按钮：格式化 JSON 更像“整理”，也更省编辑器空间。
-            Button {
-                if let pretty = JSONFormatter.prettyPrinted(spec.bodyText) { spec.bodyText = pretty }
-            } label: {
-                Image(systemName: "wand.and.stars")
-                    .font(.system(size: 12))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .disabled(jsonIsInvalid || spec.bodyText.isEmpty)
-            .tooltip(jsonIsInvalid ? "Fix the JSON before formatting it" : "Beautify JSON")
-            .accessibilityLabel("Beautify JSON")
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(.regularMaterial, in: Capsule(style: .continuous))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
     }
 }
 

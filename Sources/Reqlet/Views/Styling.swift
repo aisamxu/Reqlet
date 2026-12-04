@@ -75,12 +75,9 @@ enum Theme {
 /// 统一圆角、间距和控件高度，避免每个视图各写一套硬编码。
 enum Metrics {
     // 圆角
-    static let radiusSmall: CGFloat = 4
-    static let radiusControl: CGFloat = 6
     static let radiusField: CGFloat = 8
 
     // 控件高度
-    static let controlHeight: CGFloat = 22
     static let searchHeight: CGFloat = 26
     static let sectionHeaderHeight: CGFloat = 42
 
@@ -191,12 +188,26 @@ extension CollectionColor {
 /// The folder mark for a collection: its color, or secondary when it has none.
 struct CollectionMark: View {
     let color: CollectionColor?
+    /// 展开时用实心文件夹，收起时用描边文件夹，状态一眼可辨。
+    var isOpen = true
     var size: CGFloat = 10
 
     var body: some View {
-        Image(systemName: "folder.fill")
+        Image(systemName: isOpen ? "folder.fill" : "folder")
             .font(.system(size: size))
             .foregroundStyle(color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.secondary))
             .accessibilityHidden(true)
+    }
+}
+
+/// 无背景图标按钮的按压反馈：按下时轻微缩小并变淡，松开恢复。
+struct PressFeedbackButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
+            .scaleEffect(configuration.isPressed ? 0.86 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

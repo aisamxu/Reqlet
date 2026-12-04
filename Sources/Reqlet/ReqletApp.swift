@@ -19,7 +19,8 @@ struct ReqletApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 820)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        // 顶部栏改为自绘：隐藏原生标题栏，只保留红绿灯。
+        .windowStyle(.hiddenTitleBar)
         .commands { ReqletCommands(store: store) }
 
         Settings {

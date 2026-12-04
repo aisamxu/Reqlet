@@ -35,9 +35,6 @@ struct BodyKindMenu: View {
                     .foregroundStyle(.secondary)
                 Text(kind.title)
                     .font(.system(size: 11, weight: .medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8)
             .frame(height: 24)
@@ -48,7 +45,7 @@ struct BodyKindMenu: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .menuIndicator(.visible)
         .fixedSize()
         .help("Body format. Content-Type is set automatically unless you override it in Headers.")
         .accessibilityLabel("Body format: \(kind.title)")

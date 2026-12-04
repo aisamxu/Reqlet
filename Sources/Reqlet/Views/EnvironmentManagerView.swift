@@ -25,10 +25,12 @@ struct EnvironmentManagerSheet: View {
 
             EnvironmentManagerView(store: store)
         }
-        .frame(minWidth: 900, idealWidth: 1040, minHeight: 600, idealHeight: 700)
+        // 变量表格需要更宽：名字列固定上限，多余宽度全部给 Value 列。
+        // 实测 sheet 宽度取 minWidth，所以这里直接写 1200。
+        .frame(minWidth: 1200, minHeight: 600, idealHeight: 700)
         // 零尺寸的辅助视图，只用来拿到 sheet 的 NSWindow 并打开可缩放。
         .background(
-            SheetWindowConfigurator(minSize: NSSize(width: 900, height: 600))
+            SheetWindowConfigurator(minSize: NSSize(width: 1200, height: 600))
                 .frame(width: 0, height: 0)
         )
     }
@@ -280,7 +282,8 @@ private struct EnvironmentVariableEditor: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: Self.checkboxWidth)
             Divider()
-            Text("Name").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+            // Name 列封顶，剩余宽度全部给 Value 列。
+            Text("Name").padding(.horizontal, 8).frame(maxWidth: 260, alignment: .leading)
             Divider()
             Text("Value").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
             Divider()
@@ -324,7 +327,7 @@ private struct EnvironmentVariableRow: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 12, design: .monospaced))
                 .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: 260, alignment: .leading)
 
             Divider()
 
