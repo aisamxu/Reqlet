@@ -305,7 +305,10 @@ final class HoverTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.acceptsMouseMovedEvents = true
+        // 不在这里设置 window?.acceptsMouseMovedEvents = true：该开关是窗口级的，
+        // 会让指针在窗口任意位置移动都产生 mouseMoved 事件，实测把鼠标悬停时的
+        // CPU 从约 7% 抬到约 13%。变量悬停依赖的 NSTrackingArea 已注册 .mouseMoved，
+        // 不打开这个开关也能正常收到事件。
         if focusOnAppear, let window {
             focusOnAppear = false
             window.makeFirstResponder(self)
