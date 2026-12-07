@@ -45,7 +45,10 @@ public enum CurlExporter {
                 if !path.isEmpty { lines.append("--data-binary " + shellQuote("@\(path)")) }
             case .json, .xml, .text, .sparql, .form:
                 if let body = spec.encodedBody {
-                    lines.append("--data-raw " + shellQuote(body))
+                    // 旧版 curl（< 7.43.0）不认识 --data-raw；非 @ 开头时 --data 发送的字节完全一致。
+                    // 只有 @ 开头的 body 会被 --data 误当文件路径，才保留 --data-raw。
+                    let flag = body.hasPrefix("@") ? "--data-raw" : "--data"
+                    lines.append(flag + " " + shellQuote(body))
                 }
             }
         }

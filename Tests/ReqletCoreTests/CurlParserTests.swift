@@ -300,4 +300,28 @@ import Testing
         #expect(!command.contains("-X HEAD"))
         #expect(!command.contains("--data"))
     }
+
+    @Test func normalBodyUsesDataForOldCurl() throws {
+        // 旧版 curl（< 7.43.0）不认识 --data-raw，普通 body 应输出 --data。
+        var spec = RequestSpec(method: .post, url: "https://example.com")
+        spec.bodyKind = .json
+        spec.bodyText = #"{"a":1}"#
+
+        let command = CurlExporter.command(for: spec)
+        #expect(command.contains("--data '{"))
+        #expect(!command.contains("--data-raw"))
+
+        let parsed = try CurlParser.parse(command)
+        #expect(parsed.bodyKind == .json)
+    }
+
+    @Test func atPrefixedBodyKeepsDataRaw() {
+        // @ 开头会被 --data 当作文件路径，只有这种 body 保留 --data-raw。
+        var spec = RequestSpec(method: .post, url: "https://example.com")
+        spec.bodyKind = .text
+        spec.bodyText = "@not-a-file"
+
+        let command = CurlExporter.command(for: spec)
+        #expect(command.contains("--data-raw '@not-a-file'"))
+    }
 }
