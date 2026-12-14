@@ -20,7 +20,6 @@ struct Sidebar: View {
     @AppStorage("collectionSort") private var collectionSort = CollectionSortOrder.added
     @State private var search = ""
     @State private var isAddingCollection = false
-    @State private var newCollectionName = ""
     @State private var historySelection: Set<UUID> = []
     /// 已展开的集合；默认为空，进入应用时全部折叠。
     @State private var expandedCollections: Set<UUID> = []
@@ -60,10 +59,16 @@ struct Sidebar: View {
         .onChange(of: mode) {
             historySelection.removeAll()
         }
-        .alert("New Collection", isPresented: $isAddingCollection) {
-            TextField("Name", text: $newCollectionName)
-            Button("Create") { store.addCollection(named: newCollectionName) }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $isAddingCollection) {
+            NameInputSheet(
+                title: "New Collection",
+                fieldLabel: "Name",
+                prompt: "Collection name",
+                confirmTitle: "Create"
+            ) { name in
+                let id = store.addCollection(named: name)
+                expandedCollections.insert(id)
+            }
         }
     }
 
@@ -121,7 +126,6 @@ struct Sidebar: View {
         switch mode {
         case .collections:
             Button("New Collection…") {
-                newCollectionName = ""
                 isAddingCollection = true
             }
             Button("Save Current Request…") { store.saveSelectedAs() }

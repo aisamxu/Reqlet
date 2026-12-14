@@ -284,7 +284,6 @@ private struct URLBar: View {
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .padding(.leading, 12)
-                .tooltip("HTTP method")
                 .accessibilityLabel("HTTP method \(tab.spec.method.rawValue)")
 
                 Divider()
