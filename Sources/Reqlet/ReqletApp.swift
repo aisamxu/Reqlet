@@ -35,7 +35,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Needed when launched as a bare executable (`swift run`) rather than a .app bundle.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowDidBecomeKey(_:)),
+            name: NSWindow.didBecomeKeyNotification,
+            object: nil
+        )
+        if let window = NSApp.keyWindow {
+            enableTextUndo(in: window)
+        }
         IdleCaretGuard.shared.start()
+    }
+
+    /// SwiftUI TextField 会复用窗口的 field editor，但其撤销栈默认关闭。
+    /// 每个窗口激活时开启一次，普通表单、sheet、设置页和弹窗即可统一支持撤销/重做。
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        enableTextUndo(in: window)
+    }
+
+    private func enableTextUndo(in window: NSWindow) {
+        guard let editor = window.fieldEditor(true, for: nil) as? NSTextView else { return }
+        editor.allowsUndo = true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

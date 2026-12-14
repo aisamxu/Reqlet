@@ -415,9 +415,30 @@ final class AppStore {
         saveTabs()
     }
 
-    func addCollection(named name: String) {
-        lastCollectionID = library.addCollection(named: name)
+    @discardableResult
+    func addCollection(named name: String) -> UUID {
+        let id = library.addCollection(named: name)
+        lastCollectionID = id
         persist(persistence.saveCollections(library))
+        return id
+    }
+
+    /// 在集合中创建空白请求，并立即打开一个已关联的标签页。
+    /// 新建条目会马上落盘，后续请求内容仍沿用 ⌘S 的显式保存规则。
+    @discardableResult
+    func createRequest(in collectionID: UUID, named name: String) -> RequestTab? {
+        guard let requestID = library.saveRequest(RequestSpec(), named: name, in: collectionID),
+              let request = library.request(requestID)?.request
+        else { return nil }
+
+        let tab = RequestTab(spec: request.spec)
+        tab.link(to: request)
+        tabs.append(tab)
+        selectedTabID = tab.id
+        lastCollectionID = collectionID
+        persist(persistence.saveCollections(library))
+        saveTabs()
+        return tab
     }
 
     func renameCollection(_ id: UUID, to name: String) {

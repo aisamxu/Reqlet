@@ -40,6 +40,10 @@ import Testing
         let id = try #require(idResult)
         #expect(library.request(id)?.request.name == "v1/users")
 
+        let blankIDResult = library.saveRequest(RequestSpec(), named: "", in: collection)
+        let blankID = try #require(blankIDResult)
+        #expect(library.request(blankID)?.request.name == "New Request")
+
         library.renameRequest(id, to: "  ")
         #expect(library.request(id)?.request.name == "v1/users")
         library.renameCollection(collection, to: "Renamed")

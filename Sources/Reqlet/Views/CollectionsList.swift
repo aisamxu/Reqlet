@@ -35,6 +35,7 @@ struct CollectionsList: View {
     @Binding var expanded: Set<UUID>
     @State private var renaming: RenameTarget?
     @State private var renameText = ""
+    @State private var collectionForNewRequest: RequestCollection?
     @State private var collectionToDelete: RequestCollection?
     // hover 状态放在列表这一层：行插入/删除时行视图可能重建，
     // 若状态留在行内会被重置成 false，行背景短暂变透明就会闪一下。
@@ -183,6 +184,19 @@ struct CollectionsList: View {
         } message: { collection in
             Text("This deletes the collection and its \(collection.requests.count) saved requests. It can't be undone. Open tabs keep their contents.")
         }
+        .sheet(item: $collectionForNewRequest, content: newRequestSheet)
+    }
+
+    private func newRequestSheet(for collection: RequestCollection) -> some View {
+        NameInputSheet(
+            title: "New Request",
+            fieldLabel: "Name",
+            prompt: "New Request",
+            confirmTitle: "Create"
+        ) { name in
+            _expanded.wrappedValue.insert(collection.id)
+            store.createRequest(in: collection.id, named: name)
+        }
     }
 
     private func requestRow(_ request: SavedRequest) -> some View {
@@ -204,6 +218,8 @@ struct CollectionsList: View {
     /// 右键菜单与悬停时右侧 “...” 菜单共用同一份内容。
     @ViewBuilder
     private func collectionMenu(_ collection: RequestCollection) -> some View {
+        Button("New Request…") { collectionForNewRequest = collection }
+        Divider()
         Button("Rename…") { startRename(.collection(collection.id), current: collection.name) }
         Button("Export…") { store.exportCollections([collection.id]) }
         Picker("Color", selection: Binding(
