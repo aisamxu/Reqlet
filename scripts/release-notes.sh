@@ -8,6 +8,9 @@ REF="${1:-HEAD}"
 REPO_URL="${REPO_URL:-https://github.com/aisamxu/reqlet}"
 PREVIOUS="$(git describe --tags --abbrev=0 --match 'v*' "$REF^" 2>/dev/null || true)"
 RANGE="${PREVIOUS:+$PREVIOUS..}$REF"
+# 正式发布时 REF 是版本 tag；手动预览 HEAD 时保留占位符，避免展示错误版本号。
+VERSION="${REF#v}"
+if [[ "$REF" != v* ]]; then VERSION="<version>"; fi
 
 echo "## What's new"
 echo
@@ -22,8 +25,7 @@ fi
 echo
 echo "## Install"
 echo
-echo 'Download `Reqlet-<version>.dmg` for Apple silicon, open it and drag **Reqlet** to Applications.'
+echo "Download \`Reqlet-$VERSION.dmg\` for Apple silicon, open it and drag **Reqlet** to Applications."
 echo
-echo "Builds are signed but not notarized, so the first launch needs a right-click → **Open**,"
-echo "or run \`sudo xattr -dr com.apple.quarantine /Applications/Reqlet.app\`."
+echo 'Official builds are signed with a Developer ID certificate and notarized by Apple.'
 echo "\`SHA256SUMS.txt\` is attached for verification."
